@@ -13,7 +13,35 @@ export interface Sentence {
   hook?: boolean
 }
 
-export interface Word { w: string; s: number; e: number }
+export interface Word { w: string; s: number; e: number; p?: number }
+
+export type CardSide = "right" | "left" | "center"
+export type CardFrame = "white" | "chrome" | "seafoam" | "none"
+export interface Card {
+  id: string
+  file: string
+  sid: string
+  side?: CardSide
+  y?: number
+  width?: number
+  dur?: number
+  frame?: CardFrame
+  tilt?: number | null
+  w?: number
+  h?: number
+}
+export const CARD_DEFAULTS = { side: "right" as CardSide, y: 560, width: 440, dur: 3.2, frame: "white" as CardFrame }
+export const cardTilt = (c: Card) => (c.tilt ?? ({ right: 3, left: -3, center: 0 } as const)[c.side ?? "right"])
+
+export interface HookIdea { headline: string; kicker: string; opening_sentence_id: string | null; what_changed: string }
+export interface ScriptVersion { hook_line: string; script: string; what_changed: string }
+export interface ScriptRun {
+  id: string; time: number; script: string; viewer: string; goal: string
+  versions: ScriptVersion[]; best: number; on_screen_hook: string; filming_tips: string[]
+}
+export interface CheckWord { word: string; sure: number; context: string; time: number }
+export interface Preset { label: string; [k: string]: unknown }
+export type BrandDoc = "about" | "strategy" | "style"
 
 export interface Style {
   caption_size: number
@@ -25,6 +53,11 @@ export interface Style {
   kicker_color: string
   label_dur: number
   accents: boolean
+  pop: boolean
+  pop_color: string
+  pop_numbers: boolean
+  pop_scale: number
+  preset?: string
   [k: string]: unknown
 }
 
@@ -41,6 +74,13 @@ export interface Project {
   fixes: [string, string][]
   exports: { path: string; time: number; duration: number; cuts: number }[]
   ai_notes?: string
+  cards?: Card[]
+  card_ideas?: { sid: string; idea: string }[]
+  emphasis?: number[]
+  checked?: string[]
+  settings?: { music?: string | null; music_db?: number }
+  hook_lab?: { viewer: string; goal: string; ideas: HookIdea[]; best: number }
+  revisions?: { time: number; summary: string; note?: string }[]
 }
 
 export interface ProjectSummary { id: string; name: string; status: string; duration: number; updated: number }
@@ -84,6 +124,25 @@ export const api = {
   settings: () => j<{ has_api_key: boolean; api_key_hint: string | null }>(fetch("/api/settings")),
   saveKey: (key: string) => j<{ has_api_key: boolean }>(fetch("/api/settings", json("PUT", { anthropic_api_key: key }))),
   reveal: (path: string) => fetch("/api/reveal", json("POST", { path })),
+  hooks: (id: string, viewer: string, goal: string, rounds = 10) =>
+    j<Job>(fetch(`/api/projects/${id}/hooks`, json("POST", { viewer, goal, rounds }))),
+  revise: (id: string, note: string) => j<Job>(fetch(`/api/projects/${id}/revise`, json("POST", { note }))),
+  checkWords: (id: string) => j<CheckWord[]>(fetch(`/api/projects/${id}/check-words`)),
+  uploadMedia: (id: string, file: File) =>
+    j<{ file: string; w: number; h: number }>(fetch(`/api/projects/${id}/media?name=${encodeURIComponent(file.name)}`, { method: "PUT", body: file })),
+  mediaUrl: (id: string, file: string) => `/api/projects/${id}/media/${encodeURIComponent(file)}`,
+  brand: () => j<{ docs: Record<BrandDoc, string>; look: Record<string, unknown> | null }>(fetch("/api/brand")),
+  saveBrand: (docs: Partial<Record<BrandDoc, string>>) => j<{ docs: Record<BrandDoc, string> }>(fetch("/api/brand", json("PUT", docs))),
+  learn: (urls: string[]) => j<Job>(fetch("/api/brand/learn", json("POST", { urls }))),
+  presets: () => j<Record<string, Preset>>(fetch("/api/presets")),
+  music: () => j<string[]>(fetch("/api/music")),
+  uploadMusic: (file: File) =>
+    j<{ name: string; all: string[] }>(fetch(`/api/music?name=${encodeURIComponent(file.name)}`, { method: "PUT", body: file })),
+  musicUrl: (name: string) => `/api/music/file?name=${encodeURIComponent(name)}`,
+  scriptCoach: (script: string, viewer: string, goal: string, rounds = 10) =>
+    j<Job>(fetch("/api/script-coach", json("POST", { script, viewer, goal, rounds }))),
+  scripts: () => j<ScriptRun[]>(fetch("/api/scripts")),
+  health: () => j<{ ok: boolean; ffmpeg: string | null; captions: boolean }>(fetch("/api/health")),
   proxyUrl: (id: string) => `/api/projects/${id}/proxy`,
   thumbUrl: (id: string) => `/api/projects/${id}/thumb`,
   exportUrl: (path: string) => `/api/exports/file?path=${encodeURIComponent(path)}`,
@@ -106,6 +165,29 @@ export function pollJob(id: string, onTick: (j: Job) => void): Promise<Job> {
 
 declare global {
   interface Window { pywebview?: { api: { pick_video: () => Promise<string | null> } } }
+}
+
+/** Same rule as the renderer: money, counts and percentages pop on their own. */
+export const isNumberWord = (t: string) => /[\d$%€£]|^(hundred|thousand|million|billion|k)$/i.test(t.trim())
+
+export const GOALS = [
+  { id: "views", label: "Views" },
+  { id: "shares", label: "Shares" },
+  { id: "saves", label: "Saves" },
+  { id: "follows", label: "Follows" },
+  { id: "comments", label: "Comments" },
+  { id: "bookings and DMs for Cole Curates", label: "Bookings / DMs" },
+]
+
+/** Open the OS file picker and resolve with the chosen file (or null). Works in the app window and browsers. */
+export function pickFile(accept: string): Promise<File | null> {
+  return new Promise((resolve) => {
+    const input = document.createElement("input")
+    input.type = "file"
+    input.accept = accept
+    input.onchange = () => resolve(input.files?.[0] ?? null)
+    input.click()
+  })
 }
 
 export const fmt = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`

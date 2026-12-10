@@ -4,15 +4,17 @@ from pathlib import Path
 from .config import ffmpeg_bin, video_encoder_args, FONTS, STICKERS, W, H, FPS
 from .media import run_with_progress
 from .story import plan_clips, Audio
+from . import cards as C
 
 DEFAULT_STYLE = {
-    "preset": "clean_beach",
+    "preset": "emo_beach",
     "caption_font": "Inter SemiBold", "caption_size": 64, "caption_y": 1010, "caption_case": "lower",
     "caption_color": "#FFFFFF",
     "hook_font": "Bebas Neue", "hook_size": 104, "hook_y": 70, "hook_color": "#FFFFFF",
     "kicker_font": "Inter Display Bold", "kicker_size": 54, "kicker_color": "#62E8C4",
     "label_size": 46, "label_y": 150, "label_dur": 2.6,
     "accents": True, "accent_sticker": "star4",
+    "pop": True, "pop_color": "#FF6F61", "pop_scale": 118, "pop_numbers": True,
     "grade": "eq=saturation=1.08:contrast=1.03,colorbalance=rs=0.02:bs=-0.01",
 }
 
@@ -38,7 +40,7 @@ PRESETS = {
 # What Claude (and "Learn my style") may change, with safe ranges.
 LOOK_RANGES = {"caption_size": (40, 110), "caption_y": (500, 1650), "hook_size": (60, 150), "hook_y": (40, 600),
                "kicker_size": (30, 80), "label_size": (30, 80), "label_y": (60, 600), "label_dur": (1.0, 5.0)}
-LOOK_COLORS = ("caption_color", "kicker_color", "hook_color")
+LOOK_COLORS = ("caption_color", "kicker_color", "hook_color", "pop_color")
 
 
 def clean_look(changes):
@@ -55,7 +57,7 @@ def clean_look(changes):
                 out[k] = "#" + str(v).strip().lstrip("#").upper()
             elif k == "caption_case" and v in ("lower", "upper", "as_said"):
                 out[k] = v
-            elif k == "accents":
+            elif k in ("accents", "pop", "pop_numbers"):
                 out[k] = str(v).lower() in ("true", "1", "yes", "on")
             elif k == "accent_sticker" and v in STICKER_NAMES:
                 out[k] = v
@@ -63,6 +65,24 @@ def clean_look(changes):
                 out.update({x: y for x, y in PRESETS[v].items() if x != "label"}, preset=v)
         except (TypeError, ValueError):
             pass
+    return out
+
+
+_NUM = re.compile(r"[\d$%€£]|^(hundred|thousand|million|billion|k)$", re.I)
+
+
+def is_number_word(t):
+    """Money, counts and percentages pop automatically: they are what viewers remember."""
+    return bool(_NUM.search(t.strip()))
+
+
+def sentence_out_times(project, timeline):
+    """When each kept sentence starts in the finished video."""
+    byid = {s["id"]: s for s in project["sentences"]}
+    out = {}
+    for c in timeline:
+        for sid in c["sids"]:
+            out[sid] = c["out"] + max(0.0, byid[sid]["start"] - c["src_start"])
     return out
 
 
@@ -114,16 +134,22 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     ev = []
     toks = []
     for c in timeline:
-        for w in words:
+        for i, w in enumerate(words):
             if c["src_start"] <= w["s"] < c["src_end"]:
                 t = re.sub(r"[.,!?;:]+$", "", w["w"])
                 if t:
-                    toks.append([c["out"] + (w["s"] - c["src_start"]), t])
+                    toks.append([c["out"] + (w["s"] - c["src_start"]), t, i])
     toks = apply_fixes(toks, project.get("fixes", []))
-    for k, (o, t) in enumerate(toks):
+    pops = set(project.get("emphasis", [])) if S.get("pop", True) else set()
+    sc = int(S.get("pop_scale", 118))
+    pop_tag = (r"\c%s\fscx%d\fscy%d\t(0,90,\fscx%d\fscy%d)\t(90,200,\fscx%d\fscy%d)"
+               % (ass_color(S.get("pop_color", "#FF6F61")), sc, sc, sc + 12, sc + 12, sc, sc))
+    for k, (o, t, wi) in enumerate(toks):
         nxt = toks[k + 1][0] if k + 1 < len(toks) else o + 0.5
         t = t.lower() if S["caption_case"] == "lower" else (t.upper() if S["caption_case"] == "upper" else t)
-        ev.append(r"Dialogue: 1,%s,%s,Cap,,0,0,0,,{\pos(%d,%d)\blur0.6}%s" % (ts(o), ts(min(nxt, o + 0.9)), W // 2, S["caption_y"], t))
+        pop = S.get("pop", True) and (wi in pops or (S.get("pop_numbers", True) and is_number_word(t)))
+        ev.append(r"Dialogue: 1,%s,%s,Cap,,0,0,0,,{\pos(%d,%d)\blur0.6%s}%s"
+                  % (ts(o), ts(min(nxt, o + 0.9)), W // 2, S["caption_y"], pop_tag if pop else "", t))
     hd = float(hook.get("dur", 4.0))
     if hook.get("text"):
         if hook.get("kicker"):
@@ -189,6 +215,23 @@ def render(project, project_dir, out_path, on_progress=None, music=None, music_d
                   f"fade=t=in:st={st:.2f}:d=0.2:alpha=1,fade=t=out:st={max(en - 0.25, st):.2f}:d=0.25:alpha=1[s{k}]")
         fc.append(f"[{cur}][s{k}]overlay=x={x}-w/2:y='{y}-h/2+6*sin(t*2)':enable='between(t,{st:.2f},{en:.2f})'[o{k}]")
         cur = f"o{k}"
+    # Photo / screenshot cards slide in beside Cole while she talks about them (drawn under the captions).
+    sid_out = sentence_out_times(project, timeline)
+    for card in project.get("cards", []):
+        cd = C.card_defaults(card)
+        f = pdir / "media" / str(cd.get("file", ""))
+        if not f.is_file() or cd.get("sid") not in sid_out:
+            continue
+        st = sid_out[cd["sid"]] + 0.15
+        en = min(st + float(cd["dur"]), tout - 0.05)
+        if en <= st + 0.4:
+            continue
+        png = work / f"card_{cd.get('id', k)}.png"
+        cw, ch = C.render_card(f, png, cd["width"], cd["frame"], cd["tilt"])
+        k += 1
+        inputs += ["-loop", "1", "-framerate", str(FPS), "-t", f"{tout:.2f}", "-i", str(png)]
+        fc += C.overlay_filters(k, cur, f"q{k}", cd, cw, ch, st, en)
+        cur = f"q{k}"
     ass_path = (work / "subs.ass").as_posix().replace(":", r"\:")
     fonts = FONTS.as_posix().replace(":", r"\:")
     fc.append(f"[{cur}]ass='{ass_path}':fontsdir='{fonts}'[vout]")

@@ -27,6 +27,45 @@ class SettingsReq(BaseModel):
     anthropic_api_key: Optional[str] = None
 
 
+class HookReq(BaseModel):
+    viewer: str = ""
+    goal: str = "views"
+    rounds: int = 10
+
+
+class ReviseReq(BaseModel):
+    note: str
+
+
+class LearnReq(BaseModel):
+    urls: List[str]
+
+
+class ScriptReq(BaseModel):
+    script: str
+    viewer: str = ""
+    goal: str = "shares"
+    rounds: int = 10
+
+
+def _need_key():
+    import os
+    if not P.settings().get("anthropic_api_key") and not os.environ.get("ANTHROPIC_API_KEY"):
+        raise HTTPException(400, "Add your Anthropic API key in Settings first.")
+
+
+async def _stream_to(request: Request, dst: Path, limit_mb: int):
+    n = 0
+    with open(dst, "wb") as f:
+        async for chunk in request.stream():
+            n += len(chunk)
+            if n > limit_mb * 1024 * 1024:
+                f.close()
+                dst.unlink(missing_ok=True)
+                raise HTTPException(413, f"That file is over {limit_mb} MB.")
+            f.write(chunk)
+
+
 def _get(pid):
     try:
         return P.load(pid)
@@ -86,7 +125,7 @@ def words(pid: str):
 @app.put("/api/projects/{pid}")
 def update(pid: str, body: dict):
     p = _get(pid)
-    for k in ("name", "sentences", "order", "hook", "style", "fixes", "settings"):
+    for k in ("name", "sentences", "order", "hook", "style", "fixes", "settings", "emphasis", "cards", "checked"):
         if k in body:
             p[k] = body[k]
     P.save(p)
@@ -96,11 +135,116 @@ def update(pid: str, body: dict):
 @app.post("/api/projects/{pid}/ai-cut")
 def ai_cut(pid: str, req: AiReq):
     _get(pid)
-    if not P.settings().get("anthropic_api_key"):
-        import os
-        if not os.environ.get("ANTHROPIC_API_KEY"):
-            raise HTTPException(400, "Add your Anthropic API key in Settings first.")
+    _need_key()
     return P.ai_cut(pid, req.target_seconds)
+
+
+@app.post("/api/projects/{pid}/hooks")
+def hooks(pid: str, req: HookReq):
+    _get(pid)
+    _need_key()
+    return P.hook_lab(pid, req.viewer, req.goal, max(3, min(req.rounds, 12)))
+
+
+@app.post("/api/projects/{pid}/revise")
+def revise(pid: str, req: ReviseReq):
+    _get(pid)
+    _need_key()
+    if not req.note.strip():
+        raise HTTPException(400, "Tell me what to change.")
+    return P.revise(pid, req.note.strip())
+
+
+@app.get("/api/projects/{pid}/check-words")
+def check_words(pid: str):
+    return P.doubtful_words(_get(pid))
+
+
+@app.put("/api/projects/{pid}/media")
+async def upload_media(pid: str, request: Request, name: str = "card.png"):
+    _get(pid)
+    tmp = P.pdir(pid) / f"upload-{int(time.time() * 1000)}{Path(name).suffix.lower()}"
+    await _stream_to(request, tmp, 60)
+    try:
+        return P.save_media(pid, name, tmp)
+    except ValueError as e:
+        tmp.unlink(missing_ok=True)
+        raise HTTPException(400, str(e))
+
+
+@app.get("/api/projects/{pid}/media/{fname}")
+def media_file(pid: str, fname: str):
+    f = (P.pdir(pid) / "media" / fname).resolve()
+    if f.parent != (P.pdir(pid) / "media").resolve() or not f.is_file():
+        raise HTTPException(404)
+    return FileResponse(f)
+
+
+# ---------- brand brain, looks, music, script coach ----------
+@app.get("/api/brand")
+def get_brand():
+    from engine import brand
+    return {"docs": brand.all_docs(), "look": P.my_look()}
+
+
+@app.put("/api/brand")
+def put_brand(body: dict):
+    from engine import brand
+    for k in brand.DOCS:
+        if isinstance(body.get(k), str):
+            brand.write(k, body[k])
+    return get_brand()
+
+
+@app.post("/api/brand/learn")
+def learn(req: LearnReq):
+    _need_key()
+    urls = [u.strip() for u in req.urls if u.strip().startswith("http")][:6]
+    if not urls:
+        raise HTTPException(400, "Paste 1 to 6 reel links.")
+    return P.learn_style(urls)
+
+
+@app.get("/api/presets")
+def presets():
+    from engine.render import PRESETS
+    return PRESETS
+
+
+@app.get("/api/music")
+def music():
+    return P.list_music()
+
+
+@app.put("/api/music")
+async def upload_music(request: Request, name: str = "track.mp3"):
+    safe = "".join(c for c in Path(name).name if c.isalnum() or c in " ._-") or "track.mp3"
+    if Path(safe).suffix.lower() not in P.MUSIC_EXT:
+        raise HTTPException(400, "Music can be MP3, M4A, WAV, AAC or AIFF.")
+    P.MUSIC_DIR.mkdir(parents=True, exist_ok=True)
+    await _stream_to(request, P.MUSIC_DIR / safe, 200)
+    return {"name": safe, "all": P.list_music()}
+
+
+@app.get("/api/music/file")
+def music_file(name: str):
+    f = P.music_path(name)
+    if not f:
+        raise HTTPException(404)
+    return FileResponse(f)
+
+
+@app.post("/api/script-coach")
+def script_coach(req: ScriptReq):
+    _need_key()
+    if len(req.script.strip()) < 10:
+        raise HTTPException(400, "Paste your script or idea first.")
+    return P.script_coach(req.script.strip(), req.viewer.strip(), req.goal, max(3, min(req.rounds, 12)))
+
+
+@app.get("/api/scripts")
+def scripts():
+    return P.list_scripts()
 
 
 @app.post("/api/projects/{pid}/export")

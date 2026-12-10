@@ -155,20 +155,30 @@ def music_path(name):
 
 
 # ---------- words to double-check before captions get burned in ----------
-def doubtful_words(p, threshold=0.6):
+# Whisper is often "unsure" about tiny function words it still gets right; skip those so the list stays useful.
+COMMON = set("""a an the and or but so if then than that this these those to of in on at by for from with about as into
+over up down out off is am are was were be been being do does did done have has had i me my you your he him his she her
+it its we us our they them their what who when where why how all any some no not yes yeah just like really very too also
+can could will would should gonna wanna gotta um uh oh okay ok i'm you're it's that's there's we're they're i've i'll
+don't can't didn't won't let's there here now well get got go going went put make made know think want one two""".split())
+
+
+def doubtful_words(p, threshold=0.6, limit=15):
     words = p.get("transcript", {}).get("words", [])
-    out, seen = [], set()
+    out = []
+    seen = {w.lower() for w in p.get("checked", [])} | {f[0].lower().strip() for f in p.get("fixes", []) if f and f[0]}
     for s in p["sentences"]:
         if not s["keep"]:
             continue
         for i in range(s["w0"], s["w1"] + 1):
             w = words[i]
-            key = w["w"].lower().strip(".,!?")
-            if w.get("p", 1) < threshold and key and key not in seen:
+            key = w["w"].lower().strip(" .,!?;:\"")
+            if w.get("p", 1) < threshold and key and key not in seen and key not in COMMON and len(key) > 1:
                 seen.add(key)
                 ctx = " ".join(x["w"] for x in words[max(s["w0"], i - 4):min(s["w1"], i + 4) + 1])
                 out.append({"word": w["w"].strip(".,!?;:"), "sure": round(w.get("p", 0) * 100), "context": ctx, "time": w["s"]})
-    return out
+    out.sort(key=lambda x: x["sure"])
+    return sorted(out[:limit], key=lambda x: x["time"])
 
 
 # ---------- AI jobs ----------
@@ -263,3 +273,56 @@ def learn_style(urls):
         return {**res, "look": clean}
 
     return _job("learn", None, work)
+
+
+# ---------- photo / screenshot cards ----------
+IMAGE_EXT = (".png", ".jpg", ".jpeg", ".webp", ".heic", ".heif")
+
+
+def save_media(pid, name, data_iter_path):
+    """Move an uploaded image into the project's media folder. iPhone HEIC photos become JPEG (macOS sips)."""
+    import shutil, subprocess
+    from .config import IS_MAC
+    src = Path(data_iter_path)
+    ext = Path(name).suffix.lower()
+    if ext not in IMAGE_EXT:
+        raise ValueError("Cards take photos or screenshots (PNG, JPG, WEBP or HEIC).")
+    mdir = pdir(pid) / "media"
+    mdir.mkdir(exist_ok=True)
+    stem = uuid.uuid4().hex[:8]
+    if ext in (".heic", ".heif"):
+        if not IS_MAC:
+            raise ValueError("HEIC photos need a Mac to convert. Export the photo as JPEG and try again.")
+        dst = mdir / f"{stem}.jpg"
+        subprocess.run(["sips", "-s", "format", "jpeg", str(src), "--out", str(dst)], check=True, capture_output=True)
+        src.unlink(missing_ok=True)
+    else:
+        dst = mdir / f"{stem}{'.jpg' if ext == '.jpeg' else ext}"
+        shutil.move(str(src), dst)
+    from PIL import Image
+    with Image.open(dst) as im:
+        w, h = im.size
+    return {"file": dst.name, "w": w, "h": h}
+
+
+# ---------- script coach (before filming) ----------
+SCRIPTS_DIR = DATA_DIR / "scripts"
+
+
+def script_coach(script, viewer, goal, rounds=10):
+    def work(prog):
+        prog(f"Claude is rewriting your script {rounds} times", 0.2)
+        res = ai.script_coach(script, viewer, goal, _key(), rounds)
+        rec = {"id": uuid.uuid4().hex[:8], "time": time.time(), "script": script, "viewer": viewer, "goal": goal, **res}
+        SCRIPTS_DIR.mkdir(parents=True, exist_ok=True)
+        (SCRIPTS_DIR / f"{int(rec['time'])}-{rec['id']}.json").write_text(json.dumps(rec, indent=1))
+        return rec
+
+    return _job("script", None, work)
+
+
+def list_scripts(n=20):
+    if not SCRIPTS_DIR.exists():
+        return []
+    files = sorted(SCRIPTS_DIR.glob("*.json"), reverse=True)[:n]
+    return [json.loads(f.read_text()) for f in files]

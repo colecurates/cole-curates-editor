@@ -2,10 +2,10 @@
 
 Private, in-house editor for hook-first TikTok and Instagram Reels. Proprietary to Cole Curates.
 
-Everything runs on your Mac: videos never leave your computer. Only the optional **AI story cut**
-sends transcript text (never video) to Claude using your own Anthropic API key.
+Everything runs on your Mac: videos never leave your computer. The optional AI features send text only
+(plus a few still frames of reference reels you choose to study) to Claude using your own Anthropic API key.
 
-## What it does (v0.1)
+## What it does
 
 1. **Import** a raw clip (drag and drop, Choose video, or paste a path). It makes a fast working copy and transcribes your words with timings.
 2. **Story editor**: your transcript as sentences. Retakes, filler and false starts come pre-crossed out.
@@ -14,7 +14,21 @@ sends transcript text (never video) to Claude using your own Anthropic API key.
 4. **Live preview** with captions, hook and labels drawn on top.
 5. **Look**: hook kicker and headline, caption case, size, height and color, chrome star accents.
 6. **Words**: fix mishearings ("chat you pt" → "ChatGPT").
-7. **Export** a 1080x1920 MP4 to `~/Movies/Cole Curates Studio/exports`.
+7. **Export** a 1080x1920 MP4 to `~/Movies/Cole Curates Studio/exports`, with edit notes saved next to it.
+
+### New in v0.2 (lessons from Cole's reference TikToks)
+
+- **Photo and screenshot cards**: camera button on any sentence. The picture slides in beside you while you say it
+  (white, chrome or seafoam frame, left/middle/right, size, height, seconds). iPhone HEIC photos convert automatically.
+- **Keyword pop**: chosen words flash bigger in coral (or any accent). Numbers and prices pop on their own.
+- **Check words**: the words the transcriber was unsure about, listed before they get burned in.
+- **Tell it what to change**: plain-words edits ("make the hook bigger and cut the airport part").
+- **Hook lab**: 10 hook rewrites for the one viewer and goal you pick, best one starred.
+- **Script coach** (top bar): before filming, rewrite a script up to 12 times for one viewer and one goal.
+- **Brand brain** (top bar): About me, Social strategy and Style guide notes that every AI step reads, plus
+  **Learn my style**, which studies 3-5 reels you love and writes your own style guide and a matching "My look".
+- **One-click looks**: Emo beach, Sunset coral, Caribbean blue, Clean & simple.
+- **Music bed**: plays under your voice and dips further whenever you talk.
 
 Cutting rules: cuts only between sentences (or across pauses longer than 1 second), each cut snapped to the quietest
 moment so no word gets clipped, consecutive sentences play straight through.
@@ -27,14 +41,14 @@ cd ~/cole-curates-editor
 bash mac/install.sh
 ```
 
-Needs [Homebrew](https://brew.sh). The script installs ffmpeg and Python, sets everything up, downloads the speech
+Needs [Homebrew](https://brew.sh). The script installs ffmpeg-full (plain Homebrew ffmpeg can't burn captions) and Python, sets everything up, downloads the speech
 model once, and puts **Cole Curates Studio** in `~/Applications`. Then open it like any app.
 
 Update later: `cd ~/cole-curates-editor && git pull && bash mac/install.sh`
 
 ## Layout
 
-- `engine/`: media (ffmpeg), transcription (faster-whisper), story (sentences, retakes, cut planning), render (captions/hook/labels via libass, chrome accents, loudness), ai (Claude story cut), projects (storage + background jobs)
+- `engine/`: media (ffmpeg), transcription (faster-whisper), story (sentences, retakes, cut planning), render (captions/hook/labels/keyword pop via libass, chrome accents, cards, music bed, loudness), cards (photo card frames), ai (story cut, hook lab, revisions, script coach, style guide), brand (brand brain notes), references (learn my style), projects (storage + background jobs)
 - `server.py`: local API on 127.0.0.1 + serves the UI
 - `app.py`: launcher with a native Mac window (pywebview)
 - `ui/`: React + Tailwind + shadcn/ui + SmoothUI. `ui/dist` is prebuilt and committed so the Mac doesn't need Node.

@@ -1,9 +1,11 @@
 import { useState } from "react"
-import { ArrowDown, ArrowUp, Pin, Sparkles, Tag, Eye, EyeOff } from "lucide-react"
+import { ArrowDown, ArrowUp, Camera, ImageIcon, Pin, Sparkles, Tag, Eye, EyeOff } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Slider } from "@/components/ui/slider"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
-import { api, fmt, pollJob, type Project, type Sentence, type Word } from "@/lib/api"
+import { api, fmt, pickFile, pollJob, type Project, type Sentence, type Word } from "@/lib/api"
+import ReviseBox from "./ReviseBox"
+import HookLab from "./HookLab"
 import { SiriOrb, SmoothButton, ORB_COLORS } from "./shims"
 import { cn } from "@/lib/utils"
 
@@ -51,6 +53,21 @@ export default function StoryList({ project, update, kept, onReload, saving }: P
     update({ order: o, sentences: project.sentences.map((x) => (x.id === id ? { ...x, hook: isHook, keep: isHook ? true : x.keep } : x)) })
   }
 
+  const [cardErr, setCardErr] = useState<string | null>(null)
+  const addCard = async (sid: string) => {
+    setCardErr(null)
+    const file = await pickFile("image/*,.heic,.heif")
+    if (!file) return
+    try {
+      const m = await api.uploadMedia(project.id, file)
+      const id = Math.random().toString(36).slice(2, 8)
+      update({ cards: [...(project.cards ?? []), { id, file: m.file, sid, w: m.w, h: m.h }] })
+    } catch (e) { setCardErr((e as Error).message) }
+  }
+  const cardsBySid = new Map<string, number>()
+  for (const c of project.cards ?? []) cardsBySid.set(c.sid, (cardsBySid.get(c.sid) ?? 0) + 1)
+  const ideaBySid = new Map((project.card_ideas ?? []).map((c) => [c.sid, c.idea]))
+
   const runAi = async () => {
     setAi({ running: true })
     try {
@@ -63,7 +80,7 @@ export default function StoryList({ project, update, kept, onReload, saving }: P
 
   return (
     <section className="flex min-h-0 flex-col border-r border-border/60">
-      <div className="space-y-3 border-b border-border/60 p-4">
+      <div className="max-h-[58%] space-y-3 overflow-y-auto border-b border-border/60 p-4">
         <div className="flex items-center gap-3">
           <div>
             <div className="font-['Bebas_Neue'] text-2xl tracking-wide">Story</div>
@@ -91,6 +108,10 @@ export default function StoryList({ project, update, kept, onReload, saving }: P
         </div>
         {ai.error && <div className="text-xs text-[var(--coral)]">{ai.error}</div>}
         {project.ai_notes && !ai.running && <div className="rounded-lg bg-muted/60 p-2 text-xs text-muted-foreground">✦ {project.ai_notes}</div>}
+        <ReviseBox project={project} onReload={onReload} />
+        <HookLab project={project} update={update} onReload={onReload}
+          onPinOpening={(sid) => { if (!byId.get(sid)?.hook) pinHook(sid) }} />
+        {cardErr && <div className="text-xs text-[var(--coral)]">{cardErr}</div>}
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto px-2 py-2">
@@ -110,8 +131,15 @@ export default function StoryList({ project, update, kept, onReload, saving }: P
                   {s.hook && <Badge className="bg-[var(--coral)] text-[10px] text-black">HOOK</Badge>}
                   {s.flag && <Badge variant="outline" className="text-[10px]">{FLAG_TEXT[s.flag]}</Badge>}
                   {s.label && <Badge variant="secondary" className="text-[10px] text-[var(--seafoam)]">{s.label}</Badge>}
+                  {cardsBySid.has(s.id) && <Badge variant="outline" className="gap-1 border-[var(--carib)]/60 text-[10px] text-[var(--carib)]"><ImageIcon className="size-3" />card</Badge>}
                 </div>
                 <p className={cn("text-sm leading-snug", !s.keep && "line-through")}>{s.text}</p>
+                {s.keep && ideaBySid.has(s.id) && !cardsBySid.has(s.id) && (
+                  <button className="mt-1 flex items-center gap-1 text-left text-[11px] text-[var(--carib)] hover:underline"
+                    onClick={(e) => { e.stopPropagation(); addCard(s.id) }}>
+                    <Camera className="size-3 shrink-0" /> photo idea: {ideaBySid.get(s.id)}
+                  </button>
+                )}
               </div>
               <div className="flex shrink-0 items-start gap-0.5 opacity-0 transition group-hover:opacity-100">
                 <IconBtn tip={s.hook ? "Unpin hook" : "Pin as hook (plays first)"} onClick={() => pinHook(s.id)}><Pin className={cn("size-3.5", s.hook && "text-[var(--coral)]")} /></IconBtn>
@@ -119,6 +147,7 @@ export default function StoryList({ project, update, kept, onReload, saving }: P
                   const v = window.prompt("Step label (leave empty to remove)", s.label ?? `step ${i + 1} · `)
                   if (v !== null) patchSentence(s.id, { label: v.trim() || null })
                 }}><Tag className="size-3.5" /></IconBtn>
+                <IconBtn tip="Add a photo or screenshot card" onClick={() => addCard(s.id)}><Camera className="size-3.5" /></IconBtn>
                 <IconBtn tip="Move up" onClick={() => move(s.id, -1)}><ArrowUp className="size-3.5" /></IconBtn>
                 <IconBtn tip="Move down" onClick={() => move(s.id, 1)}><ArrowDown className="size-3.5" /></IconBtn>
               </div>

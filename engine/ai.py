@@ -19,12 +19,24 @@ Rules:
 - Keep Cole's personality lines (humor, slang, excitement) when they are short.
 - Respect the target length; going a little over is better than breaking the story.
 - Step labels: short lowercase lines like "step 2 · apply to more than one", only on sentences that start a new step.
-- Hook text: one short uppercase promise line (max 8 words) plus a short lowercase kicker question. Be accurate: no claims the transcript does not support."""
+- Hook text: one short uppercase promise line (max 8 words) plus a short lowercase kicker question. Be accurate: no claims the transcript does not support.
+- Pop words: in kept sentences only, pick the few words that carry the meaning (a place, a price, the payoff word). At most one per sentence and skip most sentences; numbers and money pop automatically, so don't list them.
+- Card ideas: 2-5 moments where a photo or screenshot beside Cole's head would help the viewer (the app, the listing, the place, the proof). Say exactly what to drop in, in a few words."""
 
 
 class Label(BaseModel):
     sentence_id: str
     label: str
+
+
+class PopWord(BaseModel):
+    sentence_id: str
+    word: str
+
+
+class CardIdea(BaseModel):
+    sentence_id: str
+    idea: str
 
 
 class StoryCut(BaseModel):
@@ -33,6 +45,8 @@ class StoryCut(BaseModel):
     labels: List[Label]
     hook_text: str
     hook_kicker: str
+    pop_words: List[PopWord]
+    card_ideas: List[CardIdea]
     editor_notes: str
 
 
@@ -78,7 +92,8 @@ def story_cut(project, api_key: Optional[str], target_seconds: int = 75):
     user = (f"Target length: about {target_seconds} seconds.\n"
             f"Total raw length: {project['duration']:.0f} seconds.\n\nTranscript:\n" + "\n".join(lines) +
             "\n\nReturn the hook sentence ids (1-3, in play order), the ids to keep after the hook "
-            "(original order), step labels, hook text and kicker, and one or two sentences of notes for Cole.")
+            "(original order), step labels, hook text and kicker, pop words, card ideas, and one or two sentences "
+            "of notes for Cole.")
     cut: StoryCut = _parse(client, _with_brand(SYSTEM), user, StoryCut)
     ids = {s["id"] for s in project["sentences"]}
     hook = [i for i in cut.hook_sentence_ids if i in ids]
@@ -95,7 +110,30 @@ def story_cut(project, api_key: Optional[str], target_seconds: int = 75):
         s["hook"] = s["id"] in hook
     project["hook"] = {**project.get("hook", {}), "text": cut.hook_text, "kicker": cut.hook_kicker}
     project["ai_notes"] = cut.editor_notes
+    project["emphasis"] = pop_word_indices(project, [(p.sentence_id, p.word) for p in cut.pop_words if p.sentence_id in keepset])
+    project["card_ideas"] = [{"sid": c.sentence_id, "idea": c.idea} for c in cut.card_ideas if c.sentence_id in keepset]
     return project
+
+
+def _norm(w):
+    return "".join(ch for ch in w.lower() if ch.isalnum() or ch == "'")
+
+
+def pop_word_indices(project, picks):
+    """Map (sentence_id, word) picks to transcript word indices (first match inside that sentence)."""
+    words = project.get("transcript", {}).get("words", [])
+    byid = {s["id"]: s for s in project["sentences"]}
+    out = []
+    for sid, word in picks:
+        s = byid.get(sid)
+        target = _norm(word.split()[0]) if word.strip() else ""
+        if not s or not target:
+            continue
+        for i in range(s["w0"], min(s["w1"], len(words) - 1) + 1):
+            if _norm(words[i]["w"]) == target:
+                out.append(i)
+                break
+    return sorted(set(out))
 
 
 # ---------- Hook lab: rewrite the hook 10 times for the one viewer you want ----------
@@ -140,7 +178,7 @@ If a note can't be done with the controls you have, say so in the summary instea
 
 LookKey = Literal["caption_size", "caption_y", "caption_case", "caption_color", "hook_size", "hook_y", "hook_color",
                   "kicker_size", "kicker_color", "label_size", "label_y", "label_dur", "accents", "accent_sticker",
-                  "preset"]
+                  "preset", "pop", "pop_color", "pop_numbers"]
 
 
 class LookChange(BaseModel):
@@ -212,3 +250,44 @@ def write_style_guide(studies, brand_ctx, api_key):
                     "block. Sizes are font pixels on a 1080-wide frame. Now write the guide."})
     out: StyleGuide = _parse(_client(api_key), STYLE_SYSTEM, content, StyleGuide)
     return {"style_md": out.style_md, "look": out.look.model_dump()}
+
+
+# ---------- Script coach: rewrite a script many times for one viewer and one goal (before filming) ----------
+SCRIPT_SYSTEM = """You are the script coach for Cole Curates (travel + lifestyle TikTok and Reels, "emo beach" vibe).
+Cole pastes a rough script or idea for a talking-to-camera video. Rewrite it again and again. Each version must be
+better than the one before for the exact viewer and goal given, and you say in a few words what you changed and why.
+Rules for every version:
+- The first line is the spoken hook: it has to stop the scroll in under 3 seconds. Lead with the payoff, a tension or a
+  specific number, not with "hey guys" or context.
+- Written to be spoken: short sentences, Cole's casual voice with a little swag, no ad-speak, no hashtags.
+- One idea per video, a clear payoff, and an ending that serves the goal (shares: something worth sending to a friend;
+  saves: a list or steps to come back to; follows: a reason to see the next one; comments: a real question;
+  bookings/DMs: a low-pressure invite to message Cole Curates).
+- 30 to 60 seconds spoken (about 80 to 160 words) unless the goal clearly needs more.
+- Stay true to Cole's facts. Never invent prices, places, numbers or results; mark anything Cole should fill in as [like this]."""
+
+
+class ScriptVersion(BaseModel):
+    hook_line: str
+    script: str
+    what_changed: str
+
+
+class ScriptCoach(BaseModel):
+    versions: List[ScriptVersion]
+    best_index: int
+    on_screen_hook: str
+    filming_tips: List[str]
+
+
+def script_coach(script: str, viewer: str, goal: str, api_key, rounds: int = 10):
+    user = (f"Viewer this video is for: {viewer or '(use the social strategy notes)'}\n"
+            f"Goal for this video: {goal}\nNumber of versions: {rounds}\n\n"
+            f"Cole's script or idea:\n{script}\n\n"
+            "best_index is the 0-based index of the strongest version. on_screen_hook is the short uppercase text to "
+            "show in the first seconds of the best version (max 8 words). filming_tips: 2-4 short, specific tips for "
+            "filming the best version (delivery, b-roll or screenshots to grab).")
+    out: ScriptCoach = _parse(_client(api_key), _with_brand(SCRIPT_SYSTEM), user, ScriptCoach)
+    vs = [v.model_dump() for v in out.versions]
+    return {"versions": vs, "best": max(0, min(out.best_index, len(vs) - 1)) if vs else 0,
+            "on_screen_hook": out.on_screen_hook, "filming_tips": out.filming_tips}

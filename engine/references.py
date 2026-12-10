@@ -51,7 +51,7 @@ def analyze(path, meta):
     dur = info["duration"]
     cuts = shot_times(path)
     work = REF_DIR / (path.stem + "_work")
-    work.mkdir(exist_ok=True)
+    work.mkdir(parents=True, exist_ok=True)
     m = {**meta, "file": path.name, "duration": round(dur, 1), "shots": len(cuts) + 1,
          "avg_shot_seconds": round(dur / (len(cuts) + 1), 2), "cut_times": [round(c, 1) for c in cuts[:60]]}
     if info["has_audio"]:
@@ -63,7 +63,7 @@ def analyze(path, meta):
             talk = sum(w["e"] - w["s"] for w in words)
             gaps = [b["s"] - a["e"] for a, b in zip(words, words[1:])]
             m.update(words_per_second=round(len(words) / max(dur, 1), 2),
-                     talking_share=round(talk / max(dur, 1), 2),
+                     talking_share=round(float(talk / max(dur, 1)), 2),
                      pauses_over_half_second=sum(1 for g in gaps if g > 0.5),
                      first_3_seconds_said=" ".join(w["w"] for w in words if w["s"] < 3.0),
                      transcript=" ".join(w["w"] for w in words)[:2500])

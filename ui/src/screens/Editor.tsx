@@ -27,6 +27,7 @@ export default function Editor({ id }: { id: string }) {
       timer.current = window.setTimeout(async () => {
         await api.save(id, {
           sentences: next.sentences, order: next.order, hook: next.hook, style: next.style, fixes: next.fixes, name: next.name,
+          cards: next.cards ?? [], emphasis: next.emphasis ?? [], checked: next.checked ?? [], settings: next.settings ?? {},
         })
         setSaving(false)
       }, 500)
@@ -51,7 +52,7 @@ export default function Editor({ id }: { id: string }) {
     <div className="grid h-full min-h-0 grid-cols-[minmax(420px,1fr)_auto_360px] gap-0">
       <StoryList project={project} words={words} update={update} kept={kept} onReload={reload} saving={saving} />
       <Preview project={project} words={words} />
-      <StylePanel project={project} update={update} onReload={reload} />
+      <StylePanel project={project} words={words} update={update} onReload={reload} />
     </div>
   )
 }
