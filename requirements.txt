@@ -7,3 +7,4 @@ numpy>=1.26
 pillow>=10
 opencv-python-headless>=4.9,<5
 pywebview>=5.0; sys_platform == "darwin"
+yt-dlp>=2025.1

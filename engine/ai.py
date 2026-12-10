@@ -1,8 +1,9 @@
 """AI story cut: Claude reads the transcript (text only, never the video) and proposes
 which sentences to keep, the opening hook, step labels and hook text."""
-from typing import List, Optional
+from typing import List, Literal, Optional
 from pydantic import BaseModel
 import anthropic
+from . import brand
 
 MODEL = "claude-opus-5-5"
 
@@ -35,8 +36,41 @@ class StoryCut(BaseModel):
     editor_notes: str
 
 
+def _client(api_key):
+    return anthropic.Anthropic(api_key=api_key) if api_key else anthropic.Anthropic()
+
+
+def _with_brand(system):
+    ctx = brand.context()
+    return system + ("\n\nCole's own notes. Follow them; they override the defaults above:\n" + ctx if ctx else "")
+
+
+def _parse(client, system, content, fmt, effort="high"):
+    resp = client.messages.parse(
+        model=MODEL, max_tokens=16000, system=system, output_config={"effort": effort},
+        messages=[{"role": "user", "content": content}], output_format=fmt,
+    )
+    if resp.stop_reason == "refusal":
+        raise RuntimeError("Claude declined this request.")
+    return resp.parsed_output
+
+
+def _transcript_lines(project, kept_only=False):
+    byid = {s["id"]: s for s in project["sentences"]}
+    out = []
+    for sid in project["order"]:
+        s = byid[sid]
+        if kept_only and not s["keep"]:
+            continue
+        flag = f" [{s['flag']}]" if s.get("flag") else ""
+        state = "" if kept_only else (" KEEP" if s["keep"] else " CUT")
+        hook = " HOOK" if s.get("hook") else ""
+        out.append(f"{s['id']} ({s['start']:.1f}-{s['end']:.1f}s){state}{hook}{flag}: {s['text']}")
+    return "\n".join(out)
+
+
 def story_cut(project, api_key: Optional[str], target_seconds: int = 75):
-    client = anthropic.Anthropic(api_key=api_key) if api_key else anthropic.Anthropic()
+    client = _client(api_key)
     lines = []
     for s in project["sentences"]:
         flag = f" [{s['flag']}]" if s.get("flag") else ""
@@ -45,15 +79,7 @@ def story_cut(project, api_key: Optional[str], target_seconds: int = 75):
             f"Total raw length: {project['duration']:.0f} seconds.\n\nTranscript:\n" + "\n".join(lines) +
             "\n\nReturn the hook sentence ids (1-3, in play order), the ids to keep after the hook "
             "(original order), step labels, hook text and kicker, and one or two sentences of notes for Cole.")
-    resp = client.messages.parse(
-        model=MODEL, max_tokens=16000, system=SYSTEM,
-        output_config={"effort": "high"},
-        messages=[{"role": "user", "content": user}],
-        output_format=StoryCut,
-    )
-    if resp.stop_reason == "refusal":
-        raise RuntimeError("Claude declined this request.")
-    cut: StoryCut = resp.parsed_output
+    cut: StoryCut = _parse(client, _with_brand(SYSTEM), user, StoryCut)
     ids = {s["id"] for s in project["sentences"]}
     hook = [i for i in cut.hook_sentence_ids if i in ids]
     keep = [i for i in cut.keep_sentence_ids if i in ids and i not in hook]
@@ -70,3 +96,119 @@ def story_cut(project, api_key: Optional[str], target_seconds: int = 75):
     project["hook"] = {**project.get("hook", {}), "text": cut.hook_text, "kicker": cut.hook_kicker}
     project["ai_notes"] = cut.editor_notes
     return project
+
+
+# ---------- Hook lab: rewrite the hook 10 times for the one viewer you want ----------
+HOOK_SYSTEM = """You write on-screen hooks for Cole Curates (travel + lifestyle TikTok and Reels, "emo beach" vibe).
+A hook is what shows in the first 2-3 seconds: a short UPPERCASE headline (max 8 words) and a lowercase kicker.
+Work like this: write a first version, then rewrite it again and again. Each rewrite must be better than the one
+before for the exact viewer and goal given, and you say in a few words what you changed and why.
+Stay true to what the video actually says: no promises the transcript can't back up, no clickbait lies.
+Sound like Cole (casual, a little swag), not like an ad."""
+
+
+class HookIdea(BaseModel):
+    headline: str
+    kicker: str
+    opening_sentence_id: Optional[str]
+    what_changed: str
+
+
+class HookLab(BaseModel):
+    rewrites: List[HookIdea]
+    best_index: int
+
+
+def hook_lab(project, api_key, viewer: str, goal: str, rounds: int = 10):
+    user = (f"Viewer this video is for: {viewer or '(use the social strategy notes)'}\n"
+            f"Goal for this video: {goal}\nNumber of rewrites: {rounds}\n\n"
+            f"Current hook: {project.get('hook', {}).get('text', '')} / {project.get('hook', {}).get('kicker', '')}\n\n"
+            "Video, in its current play order (KEEP = in the edit):\n" + _transcript_lines(project) +
+            "\n\nFor each rewrite also pick which sentence id should play first, if a different one would hook harder "
+            "(or null to keep the current opening). best_index is the 0-based index of the strongest rewrite.")
+    out: HookLab = _parse(_client(api_key), _with_brand(HOOK_SYSTEM), user, HookLab)
+    ids = {s["id"] for s in project["sentences"]}
+    ideas = [{**i.model_dump(), "opening_sentence_id": i.opening_sentence_id if i.opening_sentence_id in ids else None}
+             for i in out.rewrites]
+    return {"ideas": ideas, "best": max(0, min(out.best_index, len(ideas) - 1)) if ideas else 0}
+
+
+# ---------- Plain-words edits: "make the hook bigger", "cut the part about the airport" ----------
+REVISE_SYSTEM = """You are Cole's video editor. Cole gives edit notes in plain words. Turn each note into concrete changes
+to the edit and nothing more: change only what the note asks for. Video is 1080x1920; y values are pixels from the top.
+If a note can't be done with the controls you have, say so in the summary instead of guessing."""
+
+LookKey = Literal["caption_size", "caption_y", "caption_case", "caption_color", "hook_size", "hook_y", "hook_color",
+                  "kicker_size", "kicker_color", "label_size", "label_y", "label_dur", "accents", "accent_sticker",
+                  "preset"]
+
+
+class LookChange(BaseModel):
+    key: LookKey
+    value: str
+
+
+class Revision(BaseModel):
+    summary: str
+    look_changes: List[LookChange]
+    hook_headline: Optional[str]
+    hook_kicker: Optional[str]
+    hook_seconds: Optional[float]
+    hook_sentence_ids: Optional[List[str]]
+    keep_sentence_ids: List[str]
+    cut_sentence_ids: List[str]
+    labels: List[Label]
+
+
+def revise(project, api_key, note, style, presets, ranges):
+    look = {k: style.get(k) for k in LookKey.__args__ if k in style}
+    user = (f"Cole's note: {note}\n\nCurrent look: {look}\nNumber ranges: {ranges}\n"
+            f"Presets: {list(presets)}. Stickers: star4, star, sparkle, shell, swirl. caption_case: lower | upper | as_said.\n"
+            f"Hook now: {project.get('hook')}\n\nSentences in play order:\n" + _transcript_lines(project) +
+            "\n\nOnly list sentence ids whose keep/cut state should change. hook_sentence_ids: the new opening "
+            "sentences in play order, or null to leave the opening alone. labels: only new or changed step labels "
+            "(empty label text removes one). Leave hook fields null unless the note is about the hook.")
+    return _parse(_client(api_key), _with_brand(REVISE_SYSTEM), user, Revision, effort="medium")
+
+
+# ---------- Learn my style: write style.md from measured reference reels ----------
+STYLE_SYSTEM = """You study reference reels for Cole Curates and write Cole's OWN editing style guide.
+Take inspiration, don't copy: never reuse their shots, exact text, logos, names or brand elements.
+Translate what works (pacing, hook structure, caption treatment, graphics density, color energy) into rules for
+Cole's look: "emo beach" = bright seafoam, coral and Caribbean blue with dark 3D chrome stars, swirls and shells.
+Write style.md in plain words with exact values (seconds, words per second, pixel sizes, hex colors), sections:
+Hook (first 3 seconds), Pacing & cuts, Captions, Graphics & stickers, Color, Music & sound, Story structure, Don'ts.
+Also return matching numbers for the app's Look controls."""
+
+
+class LookValues(BaseModel):
+    caption_case: Literal["lower", "upper", "as_said"]
+    caption_size: int
+    caption_y: int
+    caption_color: str
+    hook_size: int
+    hook_y: int
+    kicker_color: str
+    hook_seconds: float
+    label_dur: float
+    accent_sticker: Literal["star4", "star", "sparkle", "shell", "swirl"]
+
+
+class StyleGuide(BaseModel):
+    style_md: str
+    look: LookValues
+
+
+def write_style_guide(studies, brand_ctx, api_key):
+    content = []
+    for n, st in enumerate(studies, 1):
+        facts = {k: v for k, v in st.items() if k not in ("frames", "file")}
+        content.append({"type": "text", "text": f"REFERENCE REEL {n}: measurements\n{facts}\nFrames (seconds into the reel):"})
+        for t, b64 in st["frames"]:
+            content.append({"type": "text", "text": f"t={t}s"})
+            content.append({"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": b64}})
+    content.append({"type": "text", "text": ("Cole's current notes:\n" + brand_ctx if brand_ctx else "Cole has no notes yet.") +
+                    "\n\nCaption y is the center of the caption line in pixels (0-1920). Hook y is the top of the hook "
+                    "block. Sizes are font pixels on a 1080-wide frame. Now write the guide."})
+    out: StyleGuide = _parse(_client(api_key), STYLE_SYSTEM, content, StyleGuide)
+    return {"style_md": out.style_md, "look": out.look.model_dump()}

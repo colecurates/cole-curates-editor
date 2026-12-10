@@ -17,6 +17,55 @@ DEFAULT_STYLE = {
 }
 
 
+STICKER_NAMES = ("star4", "star", "sparkle", "shell", "swirl")
+
+# One-click looks (like HyperFrames presets, but in Cole's colors). Each only sets the keys it lists.
+PRESETS = {
+    "emo_beach": {"label": "Emo beach", "caption_case": "lower", "caption_color": "#FFFFFF", "hook_color": "#FFFFFF",
+                  "kicker_color": "#62E8C4", "accents": True, "accent_sticker": "star4",
+                  "grade": "eq=saturation=1.12:contrast=1.06,colorbalance=rs=-0.01:bs=0.03"},
+    "sunset_coral": {"label": "Sunset coral", "caption_case": "lower", "caption_color": "#FFF4B8", "hook_color": "#FFFFFF",
+                     "kicker_color": "#FF6F61", "accents": True, "accent_sticker": "shell",
+                     "grade": "eq=saturation=1.1:contrast=1.03,colorbalance=rs=0.05:bs=-0.03"},
+    "caribbean_blue": {"label": "Caribbean blue", "caption_case": "upper", "caption_color": "#FFFFFF",
+                       "hook_color": "#FFFFFF", "kicker_color": "#00AAE4", "accents": True, "accent_sticker": "swirl",
+                       "grade": "eq=saturation=1.18:contrast=1.04,colorbalance=bs=0.04:gs=0.01"},
+    "clean_beach": {"label": "Clean & simple", "caption_case": "as_said", "caption_color": "#FFFFFF",
+                    "hook_color": "#FFFFFF", "kicker_color": "#FFF4B8", "accents": False,
+                    "grade": "eq=saturation=1.05:contrast=1.02"},
+}
+
+# What Claude (and "Learn my style") may change, with safe ranges.
+LOOK_RANGES = {"caption_size": (40, 110), "caption_y": (500, 1650), "hook_size": (60, 150), "hook_y": (40, 600),
+               "kicker_size": (30, 80), "label_size": (30, 80), "label_y": (60, 600), "label_dur": (1.0, 5.0)}
+LOOK_COLORS = ("caption_color", "kicker_color", "hook_color")
+
+
+def clean_look(changes):
+    """Keep only known look keys with sane values; numbers are clamped into range."""
+    out = {}
+    for k, v in changes.items():
+        try:
+            if k in LOOK_RANGES:
+                lo, hi = LOOK_RANGES[k]
+                out[k] = max(lo, min(hi, float(v)))
+                if k != "label_dur":
+                    out[k] = int(round(out[k]))
+            elif k in LOOK_COLORS and re.fullmatch(r"#?[0-9a-fA-F]{6}", str(v).strip()):
+                out[k] = "#" + str(v).strip().lstrip("#").upper()
+            elif k == "caption_case" and v in ("lower", "upper", "as_said"):
+                out[k] = v
+            elif k == "accents":
+                out[k] = str(v).lower() in ("true", "1", "yes", "on")
+            elif k == "accent_sticker" and v in STICKER_NAMES:
+                out[k] = v
+            elif k == "preset" and v in PRESETS:
+                out.update({x: y for x, y in PRESETS[v].items() if x != "label"}, preset=v)
+        except (TypeError, ValueError):
+            pass
+    return out
+
+
 def ass_color(hex_rgb, alpha=0):
     h = hex_rgb.lstrip("#")
     r, g, b = h[0:2], h[2:4], h[4:6]
@@ -93,7 +142,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     return hdr + "\n".join(ev) + "\n", labels, hd
 
 
-def render(project, project_dir, out_path, on_progress=None):
+def render(project, project_dir, out_path, on_progress=None, music=None, music_db=-22):
     pdir = Path(project_dir)
     style = {**DEFAULT_STYLE, **project.get("style", {})}
     src = pdir / "proxy.mp4"
@@ -143,9 +192,21 @@ def render(project, project_dir, out_path, on_progress=None):
     ass_path = (work / "subs.ass").as_posix().replace(":", r"\:")
     fonts = FONTS.as_posix().replace(":", r"\:")
     fc.append(f"[{cur}]ass='{ass_path}':fontsdir='{fonts}'[vout]")
+    # Audio: voice leveled for phones. Optional music bed sits quietly under it and dips further while Cole talks.
+    voice = "aformat=sample_rates=48000:channel_layouts=stereo"
+    if music and Path(music).exists():
+        k += 1
+        inputs += ["-stream_loop", "-1", "-i", str(music)]
+        fade = max(tout - 1.5, 0)
+        fc.append(f"[0:a]{voice},asplit=2[vo][sc]")
+        fc.append(f"[{k}:a]{voice},volume={music_db}dB,afade=t=in:d=0.8,afade=t=out:st={fade:.2f}:d=1.5[mu]")
+        fc.append("[mu][sc]sidechaincompress=threshold=0.02:ratio=6:attack=15:release=350[duck]")
+        fc.append("[vo][duck]amix=inputs=2:duration=first:normalize=0,loudnorm=I=-14:TP=-1.5:LRA=11[aout]")
+    else:
+        fc.append(f"[0:a]{voice},loudnorm=I=-14:TP=-1.5:LRA=11[aout]")
     (work / "fc.txt").write_text(";\n".join(fc))
     cmd = [ffmpeg_bin(), "-v", "error", "-y"] + inputs + ["-filter_complex_script", str(work / "fc.txt"),
-           "-map", "[vout]", "-map", "0:a", "-af", "loudnorm=I=-14:TP=-1.5:LRA=11"] + video_encoder_args("final") + \
+           "-map", "[vout]", "-map", "[aout]"] + video_encoder_args("final") + \
           ["-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-movflags", "+faststart",
            "-shortest", str(out_path)]
     run_with_progress(cmd, tout, (lambda p: on_progress(0.45 + 0.55 * p)) if on_progress else None)
@@ -153,4 +214,24 @@ def render(project, project_dir, out_path, on_progress=None):
     for f in work.iterdir():
         f.unlink()
     work.rmdir()
-    return {"duration": tout, "cuts": len(clips)}
+    return {"duration": tout, "cuts": len(clips), "timeline": timeline}
+
+
+def edit_notes(project, info, out_path, music=None):
+    """Plain-words notes saved next to every export: what was kept, what was cut and why."""
+    byid = {s["id"]: s for s in project["sentences"]}
+    kept = [byid[i] for i in project["order"] if byid[i]["keep"]]
+    cut = [s for s in project["sentences"] if not s["keep"]]
+    st = {**DEFAULT_STYLE, **project.get("style", {})}
+    why = {"retake": "retake (kept your last take)", "filler": "filler", "false_start": "false start"}
+    L = [f"# {Path(out_path).stem}", "",
+         f"- Length: {info['duration']:.1f}s from {project.get('duration', 0):.0f}s raw, {info['cuts']} cuts",
+         f"- Hook on screen: {project.get('hook', {}).get('kicker', '')} / {project.get('hook', {}).get('text', '')}".rstrip(" /"),
+         f"- Look: {PRESETS.get(st.get('preset'), {}).get('label', 'custom')}, captions {st['caption_case']}",
+         f"- Music: {Path(music).name if music else 'none'}", ""]
+    if project.get("ai_notes"):
+        L += ["## Claude's notes", project["ai_notes"], ""]
+    L += ["## Story, in play order"] + [("**HOOK** " if s.get("hook") else "") + (f"[{s['label']}] " if s.get("label") else "") + s["text"] for s in kept]
+    if cut:
+        L += ["", "## Cut"] + [f"- {s['text']}" + (f" ({why[s['flag']]})" if s.get("flag") in why else "") for s in cut]
+    Path(out_path).with_suffix(".md").write_text("\n".join(L) + "\n")

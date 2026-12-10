@@ -1,8 +1,11 @@
 """Projects on disk: <data>/projects/<id>/{project.json, proxy.mp4, audio16k.wav, thumb.jpg}."""
 import json, time, uuid, threading, traceback
 from pathlib import Path
-from .config import PROJECTS_DIR, EXPORTS_DIR, SETTINGS_FILE
-from . import media, transcribe, story, render as rnd, ai
+from .config import PROJECTS_DIR, EXPORTS_DIR, SETTINGS_FILE, DATA_DIR
+from . import media, transcribe, story, render as rnd, ai, brand
+
+MUSIC_DIR = DATA_DIR / "music"
+MUSIC_EXT = (".mp3", ".m4a", ".wav", ".aac", ".aif", ".aiff")
 
 _lock = threading.Lock()
 JOBS = {}
@@ -112,7 +115,11 @@ def export(pid):
         n = len(p.get("exports", [])) + 1
         out = EXPORTS_DIR / f"{safe} v{n}.mp4"
         prog("rendering", 0.0)
-        info = rnd.render(p, pdir(pid), out, lambda x: prog("rendering", x))
+        music = music_path(p.get("settings", {}).get("music"))
+        info = rnd.render(p, pdir(pid), out, lambda x: prog("rendering", x), music=music,
+                          music_db=float(p.get("settings", {}).get("music_db", -22)))
+        info.pop("timeline", None)
+        rnd.edit_notes(p, info, out, music)
         q = load(pid)
         q.setdefault("exports", []).append({"path": str(out), "time": time.time(), **info})
         save(q)
@@ -132,3 +139,127 @@ def ai_cut(pid, target_seconds=75):
         return {"notes": q.get("ai_notes")}
 
     return _job("ai", pid, work)
+
+
+# ---------- music ----------
+def list_music():
+    MUSIC_DIR.mkdir(parents=True, exist_ok=True)
+    return sorted(f.name for f in MUSIC_DIR.iterdir() if f.suffix.lower() in MUSIC_EXT)
+
+
+def music_path(name):
+    if not name:
+        return None
+    f = (MUSIC_DIR / name).resolve()
+    return f if f.parent == MUSIC_DIR.resolve() and f.exists() else None
+
+
+# ---------- words to double-check before captions get burned in ----------
+def doubtful_words(p, threshold=0.6):
+    words = p.get("transcript", {}).get("words", [])
+    out, seen = [], set()
+    for s in p["sentences"]:
+        if not s["keep"]:
+            continue
+        for i in range(s["w0"], s["w1"] + 1):
+            w = words[i]
+            key = w["w"].lower().strip(".,!?")
+            if w.get("p", 1) < threshold and key and key not in seen:
+                seen.add(key)
+                ctx = " ".join(x["w"] for x in words[max(s["w0"], i - 4):min(s["w1"], i + 4) + 1])
+                out.append({"word": w["w"].strip(".,!?;:"), "sure": round(w.get("p", 0) * 100), "context": ctx, "time": w["s"]})
+    return out
+
+
+# ---------- AI jobs ----------
+def _key():
+    return settings().get("anthropic_api_key")
+
+
+def hook_lab(pid, viewer, goal, rounds=10):
+    p = load(pid)
+
+    def work(prog):
+        prog(f"Claude is rewriting your hook {rounds} times", 0.2)
+        res = ai.hook_lab(p, _key(), viewer, goal, rounds)
+        q = load(pid)
+        q["hook_lab"] = {"viewer": viewer, "goal": goal, **res}
+        save(q)
+        return res
+
+    return _job("hooks", pid, work)
+
+
+def apply_revision(p, r):
+    ids = {s["id"] for s in p["sentences"]}
+    changes = rnd.clean_look({c.key: c.value for c in r.look_changes})
+    p["style"] = {**p.get("style", {}), **changes}
+    if changes and "preset" not in changes:
+        p["style"].pop("preset", None) if p["style"].get("preset") and any(k in rnd.PRESETS.get(p["style"]["preset"], {}) for k in changes) else None
+    hook = dict(p.get("hook", {}))
+    if r.hook_headline is not None:
+        hook["text"] = r.hook_headline
+    if r.hook_kicker is not None:
+        hook["kicker"] = r.hook_kicker
+    if r.hook_seconds is not None:
+        hook["dur"] = max(1.5, min(8.0, float(r.hook_seconds)))
+    p["hook"] = hook
+    keep, cut = set(r.keep_sentence_ids) & ids, set(r.cut_sentence_ids) & ids
+    labels = {l.sentence_id: (l.label.strip() or None) for l in r.labels if l.sentence_id in ids}
+    for s in p["sentences"]:
+        if s["id"] in keep:
+            s["keep"] = True
+        if s["id"] in cut:
+            s["keep"] = False
+        if s["id"] in labels:
+            s["label"] = labels[s["id"]]
+    if r.hook_sentence_ids is not None:
+        new_hook = [i for i in r.hook_sentence_ids if i in ids]
+        original = [s["id"] for s in p["sentences"]]
+        rest = [i for i in original if i not in new_hook]
+        p["order"] = new_hook + rest
+        for s in p["sentences"]:
+            s["hook"] = s["id"] in new_hook
+            if s["hook"]:
+                s["keep"] = True
+    p.setdefault("revisions", []).append({"time": time.time(), "summary": r.summary})
+    return p
+
+
+def revise(pid, note):
+    p = load(pid)
+    style = {**rnd.DEFAULT_STYLE, **p.get("style", {})}
+
+    def work(prog):
+        prog("Claude is making your changes", 0.3)
+        r = ai.revise(p, _key(), note, style, rnd.PRESETS, rnd.LOOK_RANGES)
+        q = apply_revision(load(pid), r)
+        q["revisions"][-1]["note"] = note
+        save(q)
+        return {"summary": r.summary}
+
+    return _job("revise", pid, work)
+
+
+LOOK_FILE = brand.BRAND_DIR / "my_look.json"
+
+
+def my_look():
+    return json.loads(LOOK_FILE.read_text()) if LOOK_FILE.exists() else None
+
+
+def learn_style(urls):
+    from . import references
+
+    def work(prog):
+        res = references.learn(urls, _key(), prog)
+        look = dict(res["look"])
+        hook_seconds = look.pop("hook_seconds", None)
+        clean = rnd.clean_look(look)
+        if hook_seconds:
+            clean["hook_seconds"] = max(1.5, min(8.0, float(hook_seconds)))
+        brand.BRAND_DIR.mkdir(parents=True, exist_ok=True)
+        LOOK_FILE.write_text(json.dumps(clean, indent=1))
+        return {**res, "look": clean}
+
+    return _job("learn", None, work)
