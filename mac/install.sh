@@ -21,7 +21,9 @@ say "Installing ffmpeg and Python (skips anything already installed)"
 # Plain "ffmpeg" from Homebrew can't burn captions (no libass). ffmpeg-full can.
 brew list ffmpeg-full >/dev/null 2>&1 || brew install ffmpeg-full
 FF="$(brew --prefix ffmpeg-full)/bin/ffmpeg"
-if ! "$FF" -hide_banner -filters 2>/dev/null | grep -qE '^ *[A-Z.|]+ +ass +'; then
+# Capture first: piping straight into grep -q trips pipefail (ffmpeg gets SIGPIPE when grep exits early).
+FILTERS="$("$FF" -hide_banner -filters 2>/dev/null || true)"
+if ! grep -qE '^ *[A-Z.|]+ +ass +' <<<"$FILTERS"; then
   echo "ffmpeg-full was installed but has no caption (libass) support. Please send this message to Claude."
   exit 1
 fi
