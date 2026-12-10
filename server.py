@@ -1,0 +1,165 @@
+"""Local API + UI server for Cole Curates Studio (binds to 127.0.0.1 only)."""
+import subprocess, time
+from pathlib import Path
+from typing import Optional, List, Any
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel
+from engine import projects as P
+from engine.config import UI_DIST, IS_MAC, EXPORTS_DIR, DATA_DIR
+IMPORTS_DIR = DATA_DIR / "imports"
+from engine.render import DEFAULT_STYLE
+
+app = FastAPI(title="Cole Curates Studio")
+
+
+class ImportReq(BaseModel):
+    path: str
+    name: Optional[str] = None
+
+
+class AiReq(BaseModel):
+    target_seconds: int = 75
+
+
+class SettingsReq(BaseModel):
+    anthropic_api_key: Optional[str] = None
+
+
+def _get(pid):
+    try:
+        return P.load(pid)
+    except FileNotFoundError:
+        raise HTTPException(404, "project not found")
+
+
+@app.get("/api/health")
+def health():
+    return {"ok": True}
+
+
+@app.get("/api/projects")
+def projects():
+    return P.list_projects()
+
+
+@app.post("/api/projects")
+def create(req: ImportReq):
+    try:
+        pid, job = P.import_video(req.path, req.name)
+    except FileNotFoundError:
+        raise HTTPException(400, f"Can't find that file: {req.path}")
+    return {"project": pid, "job": job}
+
+
+@app.put("/api/upload")
+async def upload(request: Request, name: str = "video.mov"):
+    """Browser fallback when there's no file path (drag & drop): stream the file to the data folder."""
+    safe = "".join(c for c in Path(name).name if c.isalnum() or c in " ._-") or "video.mov"
+    IMPORTS_DIR.mkdir(parents=True, exist_ok=True)
+    dst = IMPORTS_DIR / f"{int(time.time())}-{safe}"
+    with open(dst, "wb") as f:
+        async for chunk in request.stream():
+            f.write(chunk)
+    pid, job = P.import_video(str(dst), Path(safe).stem)
+    return {"project": pid, "job": job}
+
+
+@app.get("/api/projects/{pid}")
+def get_project(pid: str):
+    p = _get(pid)
+    p.pop("transcript", None)
+    return {**p, "style": {**DEFAULT_STYLE, **p.get("style", {})}}
+
+
+@app.get("/api/projects/{pid}/words")
+def words(pid: str):
+    return _get(pid).get("transcript", {}).get("words", [])
+
+
+@app.put("/api/projects/{pid}")
+def update(pid: str, body: dict):
+    p = _get(pid)
+    for k in ("name", "sentences", "order", "hook", "style", "fixes", "settings"):
+        if k in body:
+            p[k] = body[k]
+    P.save(p)
+    return {"ok": True}
+
+
+@app.post("/api/projects/{pid}/ai-cut")
+def ai_cut(pid: str, req: AiReq):
+    _get(pid)
+    if not P.settings().get("anthropic_api_key"):
+        import os
+        if not os.environ.get("ANTHROPIC_API_KEY"):
+            raise HTTPException(400, "Add your Anthropic API key in Settings first.")
+    return P.ai_cut(pid, req.target_seconds)
+
+
+@app.post("/api/projects/{pid}/export")
+def export(pid: str):
+    _get(pid)
+    return P.export(pid)
+
+
+@app.get("/api/jobs/{jid}")
+def job(jid: str):
+    if jid not in P.JOBS:
+        raise HTTPException(404, "job not found")
+    return P.JOBS[jid]
+
+
+@app.get("/api/projects/{pid}/proxy")
+def proxy(pid: str):
+    f = P.pdir(pid) / "proxy.mp4"
+    if not f.exists():
+        raise HTTPException(404)
+    return FileResponse(f, media_type="video/mp4")
+
+
+@app.get("/api/projects/{pid}/thumb")
+def thumb(pid: str):
+    f = P.pdir(pid) / "thumb.jpg"
+    if not f.exists():
+        raise HTTPException(404)
+    return FileResponse(f, media_type="image/jpeg")
+
+
+@app.get("/api/exports/file")
+def export_file(path: str):
+    f = Path(path).resolve()
+    if EXPORTS_DIR.resolve() not in f.parents or not f.exists():
+        raise HTTPException(404)
+    return FileResponse(f, media_type="video/mp4")
+
+
+@app.post("/api/reveal")
+def reveal(body: dict):
+    f = Path(body.get("path", "")).resolve()
+    if EXPORTS_DIR.resolve() not in f.parents and f != EXPORTS_DIR.resolve():
+        raise HTTPException(400)
+    if IS_MAC:
+        subprocess.run(["open", "-R", str(f)])
+    return {"ok": True}
+
+
+@app.get("/api/settings")
+def get_settings():
+    s = P.settings()
+    k = s.get("anthropic_api_key")
+    return {"has_api_key": bool(k), "api_key_hint": ("…" + k[-4:]) if k else None}
+
+
+@app.put("/api/settings")
+def put_settings(req: SettingsReq):
+    s = P.settings()
+    if req.anthropic_api_key is not None:
+        s["anthropic_api_key"] = req.anthropic_api_key.strip()
+    P.save_settings(s)
+    return get_settings()
+
+
+if UI_DIST.exists():
+    app.mount("/", StaticFiles(directory=UI_DIST, html=True), name="ui")

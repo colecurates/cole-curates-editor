@@ -1,0 +1,156 @@
+"""Render a project to a finished 9:16 MP4: cut -> captions/hook/labels (libass) -> chrome accents -> loudness."""
+import json, os, re, subprocess, tempfile
+from pathlib import Path
+from .config import ffmpeg_bin, video_encoder_args, FONTS, STICKERS, W, H, FPS
+from .media import run_with_progress
+from .story import plan_clips, Audio
+
+DEFAULT_STYLE = {
+    "preset": "clean_beach",
+    "caption_font": "Inter SemiBold", "caption_size": 64, "caption_y": 1010, "caption_case": "lower",
+    "caption_color": "#FFFFFF",
+    "hook_font": "Bebas Neue", "hook_size": 104, "hook_y": 70, "hook_color": "#FFFFFF",
+    "kicker_font": "Inter Display Bold", "kicker_size": 54, "kicker_color": "#62E8C4",
+    "label_size": 46, "label_y": 150, "label_dur": 2.6,
+    "accents": True, "accent_sticker": "star4",
+    "grade": "eq=saturation=1.08:contrast=1.03,colorbalance=rs=0.02:bs=-0.01",
+}
+
+
+def ass_color(hex_rgb, alpha=0):
+    h = hex_rgb.lstrip("#")
+    r, g, b = h[0:2], h[2:4], h[4:6]
+    return f"&H{alpha:02X}{b}{g}{r}".upper()
+
+
+def ts(t):
+    t = max(t, 0)
+    return f"{int(t // 3600)}:{int(t % 3600 // 60):02d}:{t % 60:05.2f}"
+
+
+def apply_fixes(tokens, fixes):
+    """tokens: [[time, text]]; fixes: [["chat you pt", "ChatGPT"], ...] (multi-word aware)."""
+    for ph, rep in fixes:
+        toks = ph.lower().split()
+        k = 0
+        while k <= len(tokens) - len(toks):
+            if [re.sub(r"[^\w']", "", x[1].lower()) for x in tokens[k:k + len(toks)]] == toks:
+                tokens[k][1] = rep
+                del tokens[k + 1:k + len(toks)]
+            k += 1
+    return tokens
+
+
+def build_ass(project, timeline, total, style):
+    words = project["transcript"]["words"]
+    hook = project.get("hook", {})
+    S = style
+    hdr = f"""[Script Info]
+ScriptType: v4.00+
+PlayResX: {W}
+PlayResY: {H}
+WrapStyle: 2
+ScaledBorderAndShadow: yes
+
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: Cap,{S['caption_font']},{S['caption_size']},{ass_color(S['caption_color'])},&H00FFFFFF,&H00000000,&H78000000,0,0,0,0,100,100,0,0,1,0,3,5,0,0,0,1
+Style: Kicker,{S['kicker_font']},{S['kicker_size']},{ass_color(S['kicker_color'])},&H00FFFFFF,&H00000000,&H64000000,0,1,0,0,100,100,1,0,1,0,3,8,60,60,{S['hook_y']},1
+Style: Hook,{S['hook_font']},{S['hook_size']},{ass_color(S['hook_color'])},&H00FFFFFF,&H00000000,&H78000000,0,0,0,0,100,100,2,0,1,0,4,8,60,60,{S['hook_y'] + S['kicker_size'] + 14},1
+Style: Label,{S['caption_font']},{S['label_size']},&H00FFFFFF,&H00FFFFFF,&H00000000,&H78000000,0,0,0,0,100,100,0,0,1,0,3,8,60,60,{S['label_y']},1
+
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+"""
+    ev = []
+    toks = []
+    for c in timeline:
+        for w in words:
+            if c["src_start"] <= w["s"] < c["src_end"]:
+                t = re.sub(r"[.,!?;:]+$", "", w["w"])
+                if t:
+                    toks.append([c["out"] + (w["s"] - c["src_start"]), t])
+    toks = apply_fixes(toks, project.get("fixes", []))
+    for k, (o, t) in enumerate(toks):
+        nxt = toks[k + 1][0] if k + 1 < len(toks) else o + 0.5
+        t = t.lower() if S["caption_case"] == "lower" else (t.upper() if S["caption_case"] == "upper" else t)
+        ev.append(r"Dialogue: 1,%s,%s,Cap,,0,0,0,,{\pos(%d,%d)\blur0.6}%s" % (ts(o), ts(min(nxt, o + 0.9)), W // 2, S["caption_y"], t))
+    hd = float(hook.get("dur", 4.0))
+    if hook.get("text"):
+        if hook.get("kicker"):
+            ev.append(r"Dialogue: 3,%s,%s,Kicker,,0,0,0,,{\fad(150,250)\blur0.4}%s" % (ts(0), ts(hd), hook["kicker"]))
+        ev.append(r"Dialogue: 3,%s,%s,Hook,,0,0,0,,{\fad(150,250)\blur0.4}%s" % (ts(0), ts(hd), hook["text"].replace("\n", r"\N")))
+    labels = []
+    byid = {s["id"]: s for s in project["sentences"]}
+    for c in timeline:
+        for sid in c["sids"]:
+            lab = byid[sid].get("label")
+            if lab:
+                s = byid[sid]
+                t0 = c["out"] + max(0.0, s["start"] - c["src_start"])
+                labels.append(t0)
+                ev.append(r"Dialogue: 2,%s,%s,Label,,0,0,0,,{\fad(200,300)\blur0.4}%s" % (ts(t0), ts(t0 + S["label_dur"]), lab))
+    return hdr + "\n".join(ev) + "\n", labels, hd
+
+
+def render(project, project_dir, out_path, on_progress=None):
+    pdir = Path(project_dir)
+    style = {**DEFAULT_STYLE, **project.get("style", {})}
+    src = pdir / "proxy.mp4"
+    audio = Audio(pdir / "audio16k.wav")
+    clips = plan_clips(project, audio)
+    if not clips:
+        raise RuntimeError("Nothing to render: every sentence is cut.")
+    work = Path(tempfile.mkdtemp(prefix="render_", dir=pdir))
+    segs, timeline, tout = [], [], 0.0
+    for i, c in enumerate(clips):
+        d = c["src_end"] - c["src_start"]
+        fn = work / f"seg{i:03d}.mp4"
+        af = f"afade=t=in:d=0.04,afade=t=out:st={max(d - 0.06, 0):.3f}:d=0.06"
+        subprocess.run([ffmpeg_bin(), "-v", "error", "-y", "-ss", f"{c['src_start']:.3f}", "-t", f"{d:.3f}", "-i", str(src),
+                        "-vf", f"fps={FPS},setsar=1", "-af", af] + video_encoder_args("proxy") +
+                       ["-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", "-ar", "48000", str(fn)], check=True)
+        dur = float(subprocess.check_output([ffmpeg_bin("ffprobe"), "-v", "error", "-show_entries", "format=duration",
+                                             "-of", "csv=p=0", str(fn)]))
+        segs.append(fn)
+        timeline.append({**c, "out": tout, "dur": dur})
+        tout += dur
+        if on_progress:
+            on_progress(0.45 * (i + 1) / len(clips))
+    (work / "list.txt").write_text("".join(f"file '{s.as_posix()}'\n" for s in segs))
+    cut = work / "cut.mp4"
+    subprocess.run([ffmpeg_bin(), "-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", str(work / "list.txt"),
+                    "-c", "copy", str(cut)], check=True)
+
+    ass, labels, hook_dur = build_ass(project, timeline, tout, style)
+    (work / "subs.ass").write_text(ass)
+    inputs = ["-i", str(cut)]
+    fc = [f"[0:v]{style['grade'] or 'null'}[v0]"]
+    cur, k = "v0", 0
+    accents = []
+    if style.get("accents"):
+        stk = style.get("accent_sticker", "star4")
+        if project.get("hook", {}).get("text"):
+            accents.append((0.0, hook_dur, stk, 90, 960, style["hook_y"] + 50))
+        accents += [(t, t + style["label_dur"], stk, 50, W // 2, style["label_y"] - 40) for t in labels]
+    for (st, en, name, sz, x, y) in accents:
+        k += 1
+        inputs += ["-loop", "1", "-framerate", str(FPS), "-t", f"{tout:.2f}", "-i", str(STICKERS / f"{name}.png")]
+        fc.append(f"[{k}:v]scale={sz}:-1,format=rgba,rotate='0.25*sin(t*1.4)':c=none:ow='hypot(iw,ih)':oh=ow,"
+                  f"fade=t=in:st={st:.2f}:d=0.2:alpha=1,fade=t=out:st={max(en - 0.25, st):.2f}:d=0.25:alpha=1[s{k}]")
+        fc.append(f"[{cur}][s{k}]overlay=x={x}-w/2:y='{y}-h/2+6*sin(t*2)':enable='between(t,{st:.2f},{en:.2f})'[o{k}]")
+        cur = f"o{k}"
+    ass_path = (work / "subs.ass").as_posix().replace(":", r"\:")
+    fonts = FONTS.as_posix().replace(":", r"\:")
+    fc.append(f"[{cur}]ass='{ass_path}':fontsdir='{fonts}'[vout]")
+    (work / "fc.txt").write_text(";\n".join(fc))
+    cmd = [ffmpeg_bin(), "-v", "error", "-y"] + inputs + ["-filter_complex_script", str(work / "fc.txt"),
+           "-map", "[vout]", "-map", "0:a", "-af", "loudnorm=I=-14:TP=-1.5:LRA=11"] + video_encoder_args("final") + \
+          ["-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-movflags", "+faststart",
+           "-shortest", str(out_path)]
+    run_with_progress(cmd, tout, (lambda p: on_progress(0.45 + 0.55 * p)) if on_progress else None)
+    (pdir / "last_timeline.json").write_text(json.dumps({"total": tout, "clips": timeline}, indent=1))
+    for f in work.iterdir():
+        f.unlink()
+    work.rmdir()
+    return {"duration": tout, "cuts": len(clips)}
