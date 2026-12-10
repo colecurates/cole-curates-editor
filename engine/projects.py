@@ -2,7 +2,7 @@
 import json, time, uuid, threading, traceback
 from pathlib import Path
 from .config import PROJECTS_DIR, EXPORTS_DIR, SETTINGS_FILE, DATA_DIR
-from . import media, transcribe, story, render as rnd, ai, brand
+from . import media, transcribe, story, render as rnd, ai, brand, trips
 
 MUSIC_DIR = DATA_DIR / "music"
 MUSIC_EXT = (".mp3", ".m4a", ".wav", ".aac", ".aif", ".aiff")
@@ -326,3 +326,17 @@ def list_scripts(n=20):
         return []
     files = sorted(SCRIPTS_DIR.glob("*.json"), reverse=True)[:n]
     return [json.loads(f.read_text()) for f in files]
+
+
+# ---------- trip shot lists (before a trip) ----------
+def make_trip(name, locations, vibe, use_ai=True):
+    """Claude plans the windows when there's a key; otherwise the built-in template does, instantly."""
+    if not use_ai or not _key():
+        return {"trip": trips.new_trip(name, locations, vibe, trips.template_plan(locations), "template"), "job": None}
+
+    def work(prog):
+        prog(f"Claude is planning {len(locations)} capture windows", 0.2)
+        plan = trips.clean_plan(ai.trip_shots(name, locations, vibe, _key()), locations)
+        return trips.new_trip(name, locations, vibe, plan, "claude")
+
+    return {"trip": None, "job": _job("trip", None, work)}

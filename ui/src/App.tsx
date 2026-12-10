@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react"
-import { KeyRound, ArrowLeft, Brain, Clapperboard, Film } from "lucide-react"
+import { KeyRound, ArrowLeft, Brain, Clapperboard, Film, MapPin } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { TooltipProvider } from "@/components/ui/tooltip"
@@ -8,6 +8,7 @@ import Home from "@/screens/Home"
 import Editor from "@/screens/Editor"
 import ScriptCoach from "@/screens/ScriptCoach"
 import Brand from "@/screens/Brand"
+import Trips from "@/screens/Trips"
 import { cn } from "@/lib/utils"
 
 export type Look = { logo: "vector" | "sculpted"; title: "script" | "rounded" }
@@ -44,8 +45,8 @@ function Settings({ onClose, look, setLook }: { onClose: () => void; look: Look;
       <div className="w-[460px] rounded-2xl border border-border bg-card p-6 shadow-2xl" onClick={(e) => e.stopPropagation()}>
         <h2 className="text-lg font-semibold">Settings</h2>
         <p className="mt-1 text-sm text-muted-foreground">
-          Your Anthropic API key powers the AI features: story cut, hook lab, plain-words edits, script coach and
-          learn my style. Only text (and a few frames of reference reels you paste) is sent, never your own video.
+          Your Anthropic API key powers the AI features: story cut, hook lab, plain-words edits, script coach,
+          trip shot lists and learn my style. Only text (and a few frames of reference reels you paste) is sent, never your own video.
           The key stays on this Mac.
         </p>
         <label className="mt-4 block text-xs uppercase tracking-wide text-muted-foreground">Anthropic API key</label>
@@ -70,7 +71,7 @@ function Settings({ onClose, look, setLook }: { onClose: () => void; look: Look;
   )
 }
 
-type Route = { screen: "home" } | { screen: "project"; id: string } | { screen: "script" } | { screen: "brand" }
+type Route = { screen: "home" } | { screen: "project"; id: string } | { screen: "script" } | { screen: "brand" } | { screen: "trips" }
 
 function parse(): Route {
   const h = window.location.hash
@@ -78,6 +79,7 @@ function parse(): Route {
   if (m) return { screen: "project", id: m[1] }
   if (h === "#/script") return { screen: "script" }
   if (h === "#/brand") return { screen: "brand" }
+  if (h === "#/trips") return { screen: "trips" }
   return { screen: "home" }
 }
 
@@ -90,6 +92,7 @@ export default function App() {
   const setLook = (l: Look) => { localStorage.setItem("cc_header", JSON.stringify(l)); setLookState(l) }
   const nav = [
     { hash: "", label: "Projects", icon: Film, active: route.screen === "home" || route.screen === "project" },
+    { hash: "#/trips", label: "Trip shots", icon: MapPin, active: route.screen === "trips" },
     { hash: "#/script", label: "Script coach", icon: Clapperboard, active: route.screen === "script" },
     { hash: "#/brand", label: "Brand", icon: Brain, active: route.screen === "brand" },
   ]
@@ -106,7 +109,7 @@ export default function App() {
           <img src={TITLES[look.title]} alt="Cole Curates" draggable={false}
             className={cn("w-auto shrink-0 select-none drop-shadow-[0_3px_5px_rgba(0,0,0,0.5)]", look.title === "script" ? "h-12" : "h-8")} />
           <span className="chrome-3d font-['Bebas_Neue'] text-[30px] leading-none tracking-[0.12em]">STUDIO</span>
-          <span className="ml-1 rounded-full border border-[var(--coral)]/50 px-2 py-0.5 text-[10px] uppercase tracking-widest text-[var(--coral)]">v0.2</span>
+          <span className="ml-1 rounded-full border border-[var(--coral)]/50 px-2 py-0.5 text-[10px] uppercase tracking-widest text-[var(--coral)]">v0.3</span>
           <nav className="ml-6 flex gap-1">
             {nav.map((n) => (
               <button key={n.label} onClick={() => go(n.hash)}
@@ -124,6 +127,7 @@ export default function App() {
           {route.screen === "home" && <Home onOpen={(id) => go(`#/p/${id}`)} />}
           {route.screen === "script" && <ScriptCoach />}
           {route.screen === "brand" && <Brand />}
+          {route.screen === "trips" && <Trips />}
         </main>
         {showSettings && <Settings onClose={() => setShowSettings(false)} look={look} setLook={setLook} />}
       </div>

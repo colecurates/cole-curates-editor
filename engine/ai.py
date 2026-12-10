@@ -291,3 +291,48 @@ def script_coach(script: str, viewer: str, goal: str, api_key, rounds: int = 10)
     vs = [v.model_dump() for v in out.versions]
     return {"versions": vs, "best": max(0, min(out.best_index, len(vs) - 1)) if vs else 0,
             "on_screen_hook": out.on_screen_hook, "filming_tips": out.filming_tips}
+
+
+# ---------- Trip shot list: capture in short windows so Cole can stay in the moment ----------
+TRIP_SYSTEM = """You plan shot lists for Cole Curates (travel + lifestyle TikTok and Reels, "emo beach" vibe).
+Cole's problem is not editing, it's capture: filming during an experience ruins the moment. So every place gets ONE
+short capture window: three clips, about two minutes, then the phone goes away and Cole just enjoys it.
+
+For each location write exactly three shots, in this order:
+1. arrival: establish the place in motion (walking in, the first look, the door opening, the view appearing).
+2. detail: one close-up that makes a viewer feel it (texture, food, sand, a sign, hands, light on water).
+3. reaction: Cole's honest face or voice. Give the exact short line to say to camera, in Cole's words, about how it feels.
+Each shot: what to film in at most 12 words, a one-line framing tip a phone shooter can follow with no tripod, no setup
+and no retakes, and how many seconds to hold it (3 to 10).
+Then three hooks for a video from that place: spoken opening lines in Cole's casual voice with a little swag, specific
+to the place, each a different angle (a surprise, a mistake to avoid, a feeling or a price/number). No hashtags, no ad-speak.
+Never invent facts, prices or names. If a hook needs something only Cole will know, write it as [like this]."""
+
+
+class TripShot(BaseModel):
+    kind: Literal["arrival", "detail", "reaction"]
+    shot: str
+    tip: str
+    seconds: int
+
+
+class TripLocation(BaseModel):
+    name: str
+    shots: List[TripShot]
+    hooks: List[str]
+
+
+class TripPlan(BaseModel):
+    locations: List[TripLocation]
+    reminder: str
+
+
+def trip_shots(trip_name: str, locations: List[dict], vibe: str, api_key):
+    lines = "\n".join(f"{i + 1}. {l['name']}" + (f" ({l['note']})" if l.get("note") else "")
+                      for i, l in enumerate(locations))
+    user = (f"Trip: {trip_name or '(untitled)'}\nWhat this trip is about / who the videos are for: "
+            f"{vibe or '(use the social strategy notes)'}\n\nLocations, in order:\n{lines}\n\n"
+            "Return one entry per location in the same order, keeping each location's name as written. "
+            "reminder: one short, warm line Cole sees before each window (about staying present).")
+    out: TripPlan = _parse(_client(api_key), _with_brand(TRIP_SYSTEM), user, TripPlan, effort="medium")
+    return out.model_dump()

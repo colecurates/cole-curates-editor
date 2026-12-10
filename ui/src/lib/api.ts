@@ -148,6 +148,29 @@ export const api = {
   exportUrl: (path: string) => `/api/exports/file?path=${encodeURIComponent(path)}`,
 }
 
+export type TripKind = "arrival" | "detail" | "reaction"
+export type TripShot = { kind: TripKind; shot: string; tip: string; seconds: number }
+export type TripPlace = { name: string; shots: TripShot[]; hooks: string[] }
+export type Trip = {
+  id: string; name: string; vibe: string; locations: { name: string; note: string }[]
+  plan: { locations: TripPlace[]; reminder: string }; source: "claude" | "template"
+  checked: Record<string, boolean>; created: number; updated: number
+}
+export type TripSummary = { id: string; name: string; created: number; places: number; total: number; done: number; source: string }
+export type SentTrip = { folder: string; icloud: boolean; files: string[] }
+
+export const tripApi = {
+  list: () => j<TripSummary[]>(fetch("/api/trips")),
+  get: (id: string) => j<Trip>(fetch(`/api/trips/${id}`)),
+  make: (name: string, locations: string[], vibe: string, use_ai: boolean) =>
+    j<{ trip: Trip | null; job: Job | null }>(fetch("/api/trips", json("POST", { name, locations, vibe, use_ai }))),
+  save: (id: string, patch: Partial<Pick<Trip, "name" | "checked" | "plan">>) => j<Trip>(fetch(`/api/trips/${id}`, json("PUT", patch))),
+  remove: (id: string) => j<{ ok: boolean }>(fetch(`/api/trips/${id}`, { method: "DELETE" })),
+  text: (id: string) => j<{ text: string }>(fetch(`/api/trips/${id}/text`)),
+  cardUrl: (id: string, i: number, v: number | string) => `/api/trips/${id}/card/${i}?v=${v}`,
+  send: (id: string) => j<SentTrip>(fetch(`/api/trips/${id}/send`, json("POST", {}))),
+}
+
 export function pollJob(id: string, onTick: (j: Job) => void): Promise<Job> {
   return new Promise((resolve, reject) => {
     const tick = async () => {

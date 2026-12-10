@@ -18,6 +18,10 @@ export default function ScriptCoach() {
   const [runs, setRuns] = useState<ScriptRun[]>([])
   const [active, setActive] = useState<ScriptRun | null>(null)
 
+  useEffect(() => {
+    const pre = localStorage.getItem("cc_script_prefill")
+    if (pre) { setScript(pre); localStorage.removeItem("cc_script_prefill") }
+  }, [])
   useEffect(() => { api.scripts().then((r) => { setRuns(r); setActive(r[0] ?? null) }).catch(() => {}) }, [])
 
   const run = async () => {

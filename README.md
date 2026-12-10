@@ -16,6 +16,16 @@ Everything runs on your Mac: videos never leave your computer. The optional AI f
 6. **Words**: fix mishearings ("chat you pt" → "ChatGPT").
 7. **Export** a 1080x1920 MP4 to `~/Movies/Cole Curates Studio/exports`, with edit notes saved next to it.
 
+### New in v0.3
+
+- **Trip shot list** (top bar): before a trip, list the places. Each one gets a single capture window: an arrival
+  shot, a detail shot and a reaction line, with a framing tip and how many seconds to hold each, plus 3 hooks.
+  Film for about two minutes, then put the phone away. Works without an API key (built-in plan); with a key,
+  Claude writes shots and hooks for each place in your voice.
+- **Send to phone**: one lock-screen-sized card per place, saved to iCloud Drive › Cole Curates › Shot lists
+  (or a folder to AirDrop), plus a text copy for Notes.
+- **Silver header**: chrome conch logo and 3D silver title, switchable in Settings.
+
 ### New in v0.2 (lessons from Cole's reference TikToks)
 
 - **Photo and screenshot cards**: camera button on any sentence. The picture slides in beside you while you say it

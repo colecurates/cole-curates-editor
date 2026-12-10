@@ -6,7 +6,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
-from engine import projects as P
+from engine import projects as P, trips as T
 from engine.config import UI_DIST, IS_MAC, EXPORTS_DIR, DATA_DIR
 IMPORTS_DIR = DATA_DIR / "imports"
 from engine.render import DEFAULT_STYLE
@@ -46,6 +46,19 @@ class ScriptReq(BaseModel):
     viewer: str = ""
     goal: str = "shares"
     rounds: int = 10
+
+
+class TripReq(BaseModel):
+    name: str = ""
+    locations: List[str]
+    vibe: str = ""
+    use_ai: bool = True
+
+
+class TripPatch(BaseModel):
+    name: Optional[str] = None
+    checked: Optional[dict] = None
+    plan: Optional[dict] = None
 
 
 def _need_key():
@@ -245,6 +258,76 @@ def script_coach(req: ScriptReq):
 @app.get("/api/scripts")
 def scripts():
     return P.list_scripts()
+
+
+# ---------- trip shot lists ----------
+def _trip(tid):
+    try:
+        return T.load(tid)
+    except KeyError:
+        raise HTTPException(404, "trip not found")
+
+
+@app.get("/api/trips")
+def trips():
+    return T.list_trips()
+
+
+@app.post("/api/trips")
+def make_trip(req: TripReq):
+    locs = T.parse_locations(req.locations)
+    if not locs:
+        raise HTTPException(400, "Add at least one place, one per line.")
+    return P.make_trip(req.name.strip(), locs, req.vibe.strip()[:300], req.use_ai)
+
+
+@app.get("/api/trips/{tid}")
+def get_trip(tid: str):
+    return _trip(tid)
+
+
+@app.put("/api/trips/{tid}")
+def put_trip(tid: str, req: TripPatch):
+    t = _trip(tid)
+    if req.name is not None:
+        t["name"] = req.name.strip()[:60] or t["name"]
+    if req.checked is not None:
+        t["checked"] = {str(k): bool(v) for k, v in req.checked.items()}
+    if req.plan is not None:
+        t["plan"] = T.clean_plan(req.plan, t["locations"])
+    return T.save(t)
+
+
+@app.delete("/api/trips/{tid}")
+def delete_trip(tid: str):
+    _trip(tid)
+    T.delete(tid)
+    return {"ok": True}
+
+
+@app.get("/api/trips/{tid}/text")
+def trip_text(tid: str):
+    return {"text": T.as_text(_trip(tid))}
+
+
+@app.get("/api/trips/{tid}/card/{i}")
+def trip_card(tid: str, i: int):
+    import io
+    from fastapi.responses import Response
+    t = _trip(tid)
+    if not 0 <= i < len(t["plan"]["locations"]):
+        raise HTTPException(404)
+    buf = io.BytesIO()
+    T.render_card(t, i).save(buf, "PNG")
+    return Response(buf.getvalue(), media_type="image/png", headers={"Cache-Control": "no-store"})
+
+
+@app.post("/api/trips/{tid}/send")
+def send_trip(tid: str):
+    res = T.send_to_phone(_trip(tid))
+    if IS_MAC:
+        subprocess.run(["open", res["folder"]])
+    return res
 
 
 @app.post("/api/projects/{pid}/export")
