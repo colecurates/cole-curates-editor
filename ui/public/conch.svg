@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" width="512" height="512">
+  <defs>
+    <linearGradient id="chrome" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="0.22" stop-color="#c9d1d9"/>
+      <stop offset="0.42" stop-color="#5f6b77"/>
+      <stop offset="0.5" stop-color="#e9eef2"/>
+      <stop offset="0.66" stop-color="#8b97a3"/>
+      <stop offset="0.82" stop-color="#3c4650"/>
+      <stop offset="1" stop-color="#b9c3cc"/>
+    </linearGradient>
+    <linearGradient id="chrome2" x1="1" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#f4f7f9"/>
+      <stop offset="0.35" stop-color="#9aa6b1"/>
+      <stop offset="0.55" stop-color="#ffffff"/>
+      <stop offset="0.75" stop-color="#55606b"/>
+      <stop offset="1" stop-color="#d5dce2"/>
+    </linearGradient>
+    <linearGradient id="inner" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#2a3139"/>
+      <stop offset="0.6" stop-color="#6d7884"/>
+      <stop offset="1" stop-color="#d9e0e6"/>
+    </linearGradient>
+    <radialGradient id="shine" cx="0.35" cy="0.3" r="0.5">
+      <stop offset="0" stop-color="#fff" stop-opacity="0.9"/>
+      <stop offset="1" stop-color="#fff" stop-opacity="0"/>
+    </radialGradient>
+    <filter id="drop" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="0" dy="3" stdDeviation="3" flood-color="#000" flood-opacity="0.55"/>
+    </filter>
+  </defs>
+  <g transform="rotate(-24 100 100)" filter="url(#drop)" stroke="#1d242b" stroke-width="1.6" stroke-linejoin="round">
+    <!-- flared outer lip (behind body) -->
+    <path d="M128 80 C148 62 176 62 186 82 C192 100 182 128 162 146 C148 158 130 166 118 162 Z" fill="url(#chrome2)"/>
+    <!-- body whorl with shoulder knobs, tapering to the canal -->
+    <path d="M44 86 L52 74 L60 84 L70 70 L80 82 L92 68 L104 81 L116 68 L126 82 L138 72 L144 88
+             C150 112 140 140 122 162 C114 172 108 184 104 194 L98 194 C94 178 84 160 70 142 C54 122 42 104 44 86 Z"
+          fill="url(#chrome)"/>
+    <!-- aperture opening -->
+    <path d="M118 88 C134 96 138 124 128 146 C122 158 112 166 106 172 C110 150 112 118 118 88 Z" fill="url(#inner)" stroke-width="1.2"/>
+    <!-- spire whorls, apex on top -->
+    <path d="M56 86 C58 76 68 68 76 66 L84 58 L92 64 L100 56 L108 64 L116 58 L122 68 C132 72 140 80 140 86 C112 92 84 92 56 86 Z" fill="url(#chrome2)"/>
+    <path d="M70 66 C72 58 80 52 88 50 L94 44 L100 49 L106 44 L112 50 C118 54 124 60 126 66 C108 70 88 70 70 66 Z" fill="url(#chrome)"/>
+    <path d="M82 50 C84 44 90 39 96 37 L100 33 L104 37 C110 40 114 45 116 50 C104 53 92 53 82 50 Z" fill="url(#chrome2)"/>
+    <path d="M90 37 C92 30 96 24 99 14 C102 24 106 30 108 37 C102 39 96 39 90 37 Z" fill="url(#chrome)"/>
+    <!-- growth lines -->
+    <g fill="none" stroke="#2b333b" stroke-width="0.9" stroke-opacity="0.55">
+      <path d="M60 104 C78 112 104 114 132 104"/>
+      <path d="M68 124 C84 132 104 134 126 124"/>
+      <path d="M80 144 C90 150 104 152 118 146"/>
+    </g>
+    <!-- highlights -->
+    <path d="M58 96 C66 92 80 90 92 92" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-opacity="0.85"/>
+    <path d="M160 92 C176 98 182 112 180 124" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-opacity="0.8"/>
+    <ellipse cx="86" cy="112" rx="26" ry="20" fill="url(#shine)" stroke="none"/>
+  </g>
+</svg>

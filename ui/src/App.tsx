@@ -1,6 +1,5 @@
 import { useEffect, useState } from "react"
 import { KeyRound, ArrowLeft, Brain, Clapperboard, Film } from "lucide-react"
-import LiquidMetal from "@/components/smoothui/liquid-metal"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { TooltipProvider } from "@/components/ui/tooltip"
@@ -63,14 +62,15 @@ export default function App() {
   return (
     <TooltipProvider>
       <div className="flex h-full flex-col">
-        <header className="flex h-14 shrink-0 items-center gap-3 border-b border-border/60 px-5">
+        <header className="flex h-16 shrink-0 items-center gap-3 border-b border-border/60 px-5">
           {route.screen === "project" && (
             <Button size="icon" variant="ghost" onClick={() => go("")} aria-label="Back to projects">
               <ArrowLeft />
             </Button>
           )}
-          <LiquidMetal variant="chrome" className="size-8 shrink-0 overflow-hidden rounded-full border border-white/20" speed={0.6} />
-          <span className="chrome-text font-['Bebas_Neue'] text-[30px] leading-none tracking-wide">COLE CURATES STUDIO</span>
+          <img src="/conch.svg" alt="" className="size-12 shrink-0 drop-shadow-[0_2px_6px_rgba(0,0,0,0.6)]" />
+          <img src="/cole-curates-title.png" alt="Cole Curates" className="h-12 w-auto shrink-0 select-none" draggable={false} />
+          <span className="chrome-3d font-['Bebas_Neue'] text-[30px] leading-none tracking-[0.12em]">STUDIO</span>
           <span className="ml-1 rounded-full border border-[var(--coral)]/50 px-2 py-0.5 text-[10px] uppercase tracking-widest text-[var(--coral)]">v0.2</span>
           <nav className="ml-6 flex gap-1">
             {nav.map((n) => (

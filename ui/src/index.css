@@ -343,3 +343,8 @@ body { background: radial-gradient(1200px 600px at 10% -10%, #0f3a4a55, transpar
 @font-face { font-family: "Inter Cap"; src: url("/fonts/Inter-SemiBold.otf"); }
 @font-face { font-family: "Inter Kicker"; src: url("/fonts/Inter-BoldItalic.otf"); }
 .chrome-text { background: linear-gradient(100deg,#9fb6c4 0%,#ffffff 18%,#5d7486 34%,#e6f6ff 48%,#3f5566 64%,#c9e8f2 80%,#6c8496 100%); -webkit-background-clip: text; background-clip: text; color: transparent; }
+
+/* 3D silver lettering: chrome gradient face + stacked shadows for depth */
+.chrome-3d { background: linear-gradient(180deg,#ffffff 0%,#e4e9ee 28%,#7d8894 50%,#f2f5f8 62%,#a9b3bd 80%,#5c6670 100%);
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+  filter: drop-shadow(0 1px 0 #c7ced5) drop-shadow(0 1px 0 #8e98a2) drop-shadow(0 1px 0 #5d6670) drop-shadow(0 3px 4px rgba(0,0,0,0.65)); }
