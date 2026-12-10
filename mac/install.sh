@@ -18,7 +18,13 @@ if ! command -v brew >/dev/null 2>&1; then
   exit 1
 fi
 say "Installing ffmpeg and Python (skips anything already installed)"
-brew list ffmpeg >/dev/null 2>&1 || brew install ffmpeg
+# Plain "ffmpeg" from Homebrew can't burn captions (no libass). ffmpeg-full can.
+brew list ffmpeg-full >/dev/null 2>&1 || brew install ffmpeg-full
+FF="$(brew --prefix ffmpeg-full)/bin/ffmpeg"
+if ! "$FF" -hide_banner -filters 2>/dev/null | grep -qE '^ *[A-Z.|]+ +ass +'; then
+  echo "ffmpeg-full was installed but has no caption (libass) support. Please send this message to Claude."
+  exit 1
+fi
 brew list python@3.12 >/dev/null 2>&1 || brew install python@3.12
 PY="$(brew --prefix python@3.12)/bin/python3.12"
 
@@ -44,7 +50,7 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cat > "$APP/Contents/MacOS/launcher" <<EOF
 #!/bin/bash
-export PATH="/opt/homebrew/bin:/usr/local/bin:\$PATH"
+export PATH="/opt/homebrew/opt/ffmpeg-full/bin:/usr/local/opt/ffmpeg-full/bin:/opt/homebrew/bin:/usr/local/bin:\$PATH"
 cd "$REPO"
 exec "$REPO/.venv/bin/python" "$REPO/app.py" >> "\$HOME/Library/Logs/Cole Curates Studio.log" 2>&1
 EOF

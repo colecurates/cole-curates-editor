@@ -20,14 +20,39 @@ W, H, FPS = 1080, 1920, 30
 WHISPER_MODEL = os.environ.get("STUDIO_WHISPER", "small")
 
 
+# Homebrew's plain "ffmpeg" formula has no libass (no burned-in captions), so prefer
+# the keg-only "ffmpeg-full" build, which does. Order: ffmpeg-full, PATH, Homebrew bins.
+_FULL_KEGS = ("/opt/homebrew/opt/ffmpeg-full/bin/", "/usr/local/opt/ffmpeg-full/bin/")
+_BIN_CACHE = {}
+
+
 def ffmpeg_bin(name="ffmpeg"):
-    p = shutil.which(name)
+    if name in _BIN_CACHE:
+        return _BIN_CACHE[name]
+    cands = [k + name for k in _FULL_KEGS]
+    if os.environ.get("STUDIO_FFMPEG_DIR"):
+        cands.insert(0, os.path.join(os.environ["STUDIO_FFMPEG_DIR"], name))
+    p = next((c for c in cands if Path(c).exists()), None)
+    p = p or shutil.which(name)
     for cand in ("/opt/homebrew/bin/" + name, "/usr/local/bin/" + name):
         if not p and Path(cand).exists():
             p = cand
     if not p:
-        raise RuntimeError(f"{name} not found. Install it with: brew install ffmpeg")
+        raise RuntimeError(f"{name} not found. Install it with: brew install ffmpeg-full")
+    _BIN_CACHE[name] = p
     return p
+
+
+def ffmpeg_has_libass():
+    """True when the ffmpeg we found can burn ASS captions."""
+    if "libass" not in _BIN_CACHE:
+        import subprocess
+        try:
+            out = subprocess.run([ffmpeg_bin(), "-hide_banner", "-filters"], capture_output=True, text=True, timeout=20).stdout
+            _BIN_CACHE["libass"] = any(line.split()[1:2] == ["ass"] for line in out.splitlines() if line.strip())
+        except Exception:
+            _BIN_CACHE["libass"] = False
+    return _BIN_CACHE["libass"]
 
 
 def video_encoder_args(quality="final"):

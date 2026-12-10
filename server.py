@@ -36,7 +36,12 @@ def _get(pid):
 
 @app.get("/api/health")
 def health():
-    return {"ok": True}
+    from engine.config import ffmpeg_bin, ffmpeg_has_libass
+    try:
+        ff = ffmpeg_bin()
+    except RuntimeError:
+        return {"ok": False, "ffmpeg": None, "captions": False}
+    return {"ok": True, "ffmpeg": ff, "captions": ffmpeg_has_libass()}
 
 
 @app.get("/api/projects")
