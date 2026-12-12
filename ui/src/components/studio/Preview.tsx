@@ -1,15 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from "react"
 import { Pause, Play, RotateCcw } from "lucide-react"
-import { api, cardTilt, CARD_DEFAULTS, fmt, isNumberWord, type Card, type Project, type Word } from "@/lib/api"
+import { api, cardAnim, cardTilt, CARD_DEFAULTS, CUTOUT_DEFAULTS, fmt, isCutout, isNumberWord, type Card, type Clip, type Project, type Word } from "@/lib/api"
 
 const PW = 380 // preview width in px (output is 1080 wide)
 const K = PW / 1080
 
-interface Seg { start: number; end: number; sid: string; outStart: number }
+interface Seg { start: number; end: number; sids: string[]; outStart: number }
 
-/** Instant preview: plays the kept sentences in story order straight from the working copy,
- *  with captions / hook / labels drawn on top. The exported file uses the same plan with
- *  cut points snapped to silence, so it will be slightly tighter. */
+/** Preview plays exactly the clips the export will cut (the server works out the cut points from the
+ *  audio: sentence edges land in the silence, restarts and half-finished sentences are left out),
+ *  with captions / hook / labels / graphics drawn on top. */
 export default function Preview({ project, words }: { project: Project; words: Word[] }) {
   const video = useRef<HTMLVideoElement>(null)
   const [playing, setPlaying] = useState(false)
@@ -17,23 +17,34 @@ export default function Preview({ project, words }: { project: Project; words: W
   const [now, setNow] = useState(0)
   const segRef = useRef(0)
 
+  const [clips, setClips] = useState<Clip[]>([])
+  const clipKey = useRef("")
+  useEffect(() => {
+    let alive = true
+    const t = setTimeout(() => {
+      api.plan(project.id, project.sentences, project.order).then((c) => {
+        const k = JSON.stringify(c)
+        if (alive && k !== clipKey.current) { clipKey.current = k; setClips(c) }
+      }).catch(() => { /* keep the last plan */ })
+    }, 250)
+    return () => { alive = false; clearTimeout(t) }
+  }, [project.id, project.sentences, project.order])
+
   const { segs, sidOut } = useMemo(() => {
     const byId = new Map(project.sentences.map((s) => [s.id, s]))
     const out: Seg[] = []
     const sidOut = new Map<string, number>()
     let t = 0
-    let prevW1 = -10
-    for (const sid of project.order) {
-      const s = byId.get(sid)
-      if (!s?.keep) continue
-      const st = Math.max(0, s.start - 0.12), en = s.end + 0.25
-      const last = out[out.length - 1]
-      if (last && s.w0 === prevW1 + 1) { t += en - last.end; last.end = en; sidOut.set(sid, last.outStart + (s.start - last.start)) }
-      else { out.push({ start: st, end: en, sid, outStart: t }); sidOut.set(sid, t + (s.start - st)); t += en - st }
-      prevW1 = s.w1
+    for (const c of clips) {
+      out.push({ start: c.src_start, end: c.src_end, sids: c.sids, outStart: t })
+      for (const sid of c.sids) {
+        const s = byId.get(sid)
+        if (s && !sidOut.has(sid)) sidOut.set(sid, t + Math.max(0, s.start - c.src_start))
+      }
+      t += c.src_end - c.src_start
     }
     return { segs: out, sidOut }
-  }, [project.sentences, project.order])
+  }, [clips]) // eslint-disable-line react-hooks/exhaustive-deps
   const total = segs.length ? segs[segs.length - 1].outStart + (segs[segs.length - 1].end - segs[segs.length - 1].start) : 0
 
   const restart = () => {
@@ -74,22 +85,18 @@ export default function Preview({ project, words }: { project: Project; words: W
     let t = w.w.replace(/[.,!?;:]+$/, "")
     for (const [heard, show] of project.fixes) if (heard && heard.toLowerCase().split(" ")[0] === t.toLowerCase()) t = show
     t = st.caption_case === "lower" ? t.toLowerCase() : st.caption_case === "upper" ? t.toUpperCase() : t
-    const pop = st.pop !== false && (emphasis.has(wi) || (st.pop_numbers !== false && isNumberWord(t)))
+    const pop = !!st.pop && (emphasis.has(wi) || (!!st.pop_numbers && isNumberWord(t)))
     return { word: t, pop }
   }, [now, words, seg, st.caption_case, st.pop, st.pop_numbers, project.fixes, emphasis])
 
   const label = useMemo(() => {
-    if (!seg) return null
     const byId = new Map(project.sentences.map((s) => [s.id, s]))
-    for (const sg of segs) {
-      const s = byId.get(sg.sid)
-      if (s?.label) {
-        const t0 = sg.outStart
-        if (outT >= t0 && outT < t0 + st.label_dur) return s.label
-      }
+    for (const [sid, t0] of sidOut) {
+      const lab = byId.get(sid)?.label
+      if (lab && outT >= t0 && outT < t0 + st.label_dur) return lab
     }
     return null
-  }, [outT, segs, seg, project.sentences, st.label_dur])
+  }, [outT, sidOut, project.sentences, st.label_dur])
 
   const showHook = !!project.hook.text && outT < project.hook.dur
 
@@ -107,6 +114,11 @@ export default function Preview({ project, words }: { project: Project; words: W
         style={{ width: PW, height: PW * 16 / 9 }}>
         <video ref={video} src={api.proxyUrl(project.id)} className="h-full w-full object-cover" playsInline
           onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} />
+        {!!st.topic && !showHook && (
+          <div className="pointer-events-none absolute inset-x-0 text-center" style={{ top: ((st.topic_y as number) ?? 230) * K }}>
+            <span style={{ fontFamily: "Inter Cap", fontSize: ((st.topic_size as number) ?? 58) * K, color: (st.topic_color as string) ?? "#fff", textShadow: "0 2px 6px #0009" }}>{st.topic}</span>
+          </div>
+        )}
         {showHook && (
           <div className="pointer-events-none absolute inset-x-0 text-center" style={{ top: st.hook_y * K }}>
             {project.hook.kicker && (
@@ -156,23 +168,40 @@ const FRAME_STYLE: Record<string, React.CSSProperties> = {
   none: { padding: 0 },
 }
 
-/** Same placement and slide-in as the exported card, scaled to the preview. */
+/** Same placement and animation as the exported card, scaled to the preview. */
 function PreviewCard({ card, pid, t, s0, e0 }: { card: Card; pid: string; t: number; s0: number; e0: number }) {
+  const cut = isCutout(card)
   const side = card.side ?? CARD_DEFAULTS.side
-  const width = (card.width ?? CARD_DEFAULTS.width) * K
-  const ease = Math.pow(1 - Math.min(1, Math.max(0, (t - s0) / 0.38)), 3)
-  const opacity = Math.min(1, (t - s0) / 0.3, (e0 - t) / 0.3)
-  const dx = side === "right" ? 140 * K * ease : side === "left" ? -140 * K * ease : 0
-  const dy = side === "center" ? 90 * K * ease : 0
+  const size = (card.width ?? (cut ? CUTOUT_DEFAULTS.width : CARD_DEFAULTS.width)) * K
+  // cut-outs: size is the longest side (same as the export)
+  const width = cut && card.w && card.h && card.h > card.w ? size * (card.w / card.h) : size
   const left = side === "right" ? PW - 34 * K - width : side === "left" ? 34 * K : (PW - width) / 2
+  const top = (card.y ?? (cut ? CUTOUT_DEFAULTS.y : CARD_DEFAULTS.y)) * K
+  let transform: string, opacity: number
+  if (cardAnim(card) === "pop") {
+    // ease-out-back scale from 45% with a tiny bob, fade out at the end (matches the export)
+    const u = Math.min(1, Math.max(0, (t - s0) / 0.24))
+    const back = 1 + 2.70158 * Math.pow(u - 1, 3) + 1.70158 * Math.pow(u - 1, 2)
+    const sc = 0.45 + 0.55 * back
+    const bob = 4 * K * Math.sin(t * 1.8)
+    transform = `translate(0, calc(-50% + ${bob}px)) scale(${sc}) rotate(${cardTilt(card)}deg)`
+    opacity = Math.min(1, (e0 - t) / 0.2)
+  } else {
+    const ease = Math.pow(1 - Math.min(1, Math.max(0, (t - s0) / 0.38)), 3)
+    const dx = side === "right" ? 140 * K * ease : side === "left" ? -140 * K * ease : 0
+    const dy = side === "center" ? 90 * K * ease : 0
+    transform = `translate(${dx}px, calc(-50% + ${dy}px)) rotate(${cardTilt(card)}deg)`
+    opacity = Math.min(1, (t - s0) / 0.3, (e0 - t) / 0.3)
+  }
   return (
-    <div className="pointer-events-none absolute" style={{
-      left, top: (card.y ?? CARD_DEFAULTS.y) * K, width, opacity: Math.max(0, opacity),
-      transform: `translate(${dx}px, calc(-50% + ${dy}px)) rotate(${cardTilt(card)}deg)`,
-    }}>
-      <div style={{ ...FRAME_STYLE[card.frame ?? "white"], borderRadius: 30 * K, boxShadow: "0 10px 24px #0007" }}>
-        <img src={api.mediaUrl(pid, card.file)} className="block w-full" style={{ borderRadius: Math.max(8, 30 - 10) * K, maxHeight: 620 * K, objectFit: "cover" }} />
-      </div>
+    <div className="pointer-events-none absolute" style={{ left, top, width, opacity: Math.max(0, opacity), transform, transformOrigin: "center" }}>
+      {cut ? (
+        <img src={api.mediaUrl(pid, card.file)} className="block w-full" style={{ maxHeight: 620 * K, objectFit: "contain", filter: "drop-shadow(0 4px 6px #0008)" }} />
+      ) : (
+        <div style={{ ...FRAME_STYLE[card.frame ?? "white"], borderRadius: 30 * K, boxShadow: "0 10px 24px #0007" }}>
+          <img src={api.mediaUrl(pid, card.file)} className="block w-full" style={{ borderRadius: Math.max(8, 30 - 10) * K, maxHeight: 620 * K, objectFit: "cover" }} />
+        </div>
+      )}
     </div>
   )
 }

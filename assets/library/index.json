@@ -1,0 +1,14 @@
+[
+  {"name": "backpack", "label": "Backpack", "tags": ["packing", "hostel", "gear"]},
+  {"name": "suitcase", "label": "Suitcase", "tags": ["packing", "airport", "trip"]},
+  {"name": "passport", "label": "Passport", "tags": ["travel", "visa", "border"]},
+  {"name": "airplane", "label": "Airplane", "tags": ["flight", "airport", "chrome"]},
+  {"name": "map-pin", "label": "Map pin", "tags": ["location", "where", "destination"]},
+  {"name": "camera", "label": "Camera", "tags": ["content", "photo", "memories"]},
+  {"name": "sunglasses", "label": "Heart sunglasses", "tags": ["beach", "summer", "vibe"]},
+  {"name": "coconut-drink", "label": "Coconut drink", "tags": ["beach", "tropical", "food"]},
+  {"name": "palm-tree", "label": "Palm tree", "tags": ["beach", "tropical", "island"]},
+  {"name": "conch", "label": "Chrome conch", "tags": ["emo beach", "chrome", "shell"]},
+  {"name": "starfish", "label": "Starfish", "tags": ["beach", "coral", "ocean"]},
+  {"name": "chrome-star", "label": "Chrome star", "tags": ["emo beach", "chrome", "accent"]}
+]

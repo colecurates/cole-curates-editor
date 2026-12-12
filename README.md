@@ -12,9 +12,24 @@ Everything runs on your Mac: videos never leave your computer. The optional AI f
    Click a sentence to keep or cut it, pin a sentence as the **hook** (it plays first), add **step labels**, reorder.
 3. **AI story cut**: Claude picks the hook, keeps the sentences the story needs, drops rambling, writes the hook text and step labels. Pick a target length.
 4. **Live preview** with captions, hook and labels drawn on top.
-5. **Look**: hook kicker and headline, caption case, size, height and color, chrome star accents.
+5. **Look**: top label, hook kicker and headline, caption case, size, height and color, optional keyword pop and chrome star accents.
 6. **Words**: fix mishearings ("chat you pt" → "ChatGPT").
 7. **Export** a 1080x1920 MP4 to `~/Movies/Cole Curates Studio/exports`, with edit notes saved next to it.
+
+### New in v0.4 (lessons from Cole's own gift-guide edit)
+
+- **No more mid-sentence cuts**: half-finished sentences ("So you're gonna answer a few,") and restarts inside a
+  sentence are left out by default, and every cut is placed in the silence before and after you speak (read from
+  the audio, not the transcript's word times). Clips are joined without re-encoding the audio, so no syllables
+  get nibbled at the joins. Only pauses over 1.6 s are trimmed.
+- **The preview plays the real cut**: what you see is exactly what gets exported.
+- **No random pop-ups**: keyword pop, number pop and chrome stars are now off unless you switch them on.
+- **Graphics library** (camera button on any sentence): upload a photo of the real product and the background is
+  cut away (Apple's subject lift on macOS 14+, plain-background fallback). It pops in beside your head while you say
+  that line and is saved to **Your cut-outs** for next time. The **Studio pack** has 12 emo beach stickers
+  (backpack, suitcase, passport, plane, map pin, camera, heart sunglasses, coconut drink, palm tree, chrome conch,
+  starfish, chrome star) made with ElevenLabs. Any card can switch between cut-out and framed photo, pop or slide.
+- **Top label**: small words that stay up top the whole video, like "backpacker gift guide".
 
 ### New in v0.3
 

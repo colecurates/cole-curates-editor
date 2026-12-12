@@ -1,4 +1,4 @@
-export type Flag = "retake" | "filler" | "false_start" | null
+export type Flag = "retake" | "filler" | "false_start" | "unfinished" | null
 
 export interface Sentence {
   id: string
@@ -11,12 +11,14 @@ export interface Sentence {
   keep: boolean
   label: string | null
   hook?: boolean
+  skip?: [number, number][]
 }
 
 export interface Word { w: string; s: number; e: number; p?: number }
 
 export type CardSide = "right" | "left" | "center"
-export type CardFrame = "white" | "chrome" | "seafoam" | "none"
+export type CardFrame = "white" | "chrome" | "seafoam" | "none" | "cutout"
+export type CardAnim = "slide" | "pop"
 export interface Card {
   id: string
   file: string
@@ -27,11 +29,21 @@ export interface Card {
   dur?: number
   frame?: CardFrame
   tilt?: number | null
+  anim?: CardAnim | null
+  cut?: string | null
+  original?: string | null
   w?: number
   h?: number
 }
 export const CARD_DEFAULTS = { side: "right" as CardSide, y: 560, width: 440, dur: 3.2, frame: "white" as CardFrame }
-export const cardTilt = (c: Card) => (c.tilt ?? ({ right: 3, left: -3, center: 0 } as const)[c.side ?? "right"])
+export const CUTOUT_DEFAULTS = { y: 520, width: 360, frame: "cutout" as CardFrame, anim: "pop" as CardAnim, tilt: 0 }
+export const isCutout = (c: Card) => (c.frame ?? CARD_DEFAULTS.frame) === "cutout"
+export const cardTilt = (c: Card) => (c.tilt ?? (isCutout(c) ? 0 : ({ right: 3, left: -3, center: 0 } as const)[c.side ?? "right"]))
+export const cardAnim = (c: Card): CardAnim => c.anim ?? (isCutout(c) ? "pop" : "slide")
+
+export interface LibItem { id: string; label: string; tags?: string[] }
+export interface Library { pack: LibItem[]; mine: LibItem[] }
+export interface Clip { src_start: number; src_end: number; sids: string[] }
 
 export interface HookIdea { headline: string; kicker: string; opening_sentence_id: string | null; what_changed: string }
 export interface ScriptVersion { hook_line: string; script: string; what_changed: string }
@@ -57,6 +69,10 @@ export interface Style {
   pop_color: string
   pop_numbers: boolean
   pop_scale: number
+  topic?: string
+  topic_size?: number
+  topic_y?: number
+  topic_color?: string
   preset?: string
   [k: string]: unknown
 }
@@ -78,7 +94,7 @@ export interface Project {
   card_ideas?: { sid: string; idea: string }[]
   emphasis?: number[]
   checked?: string[]
-  settings?: { music?: string | null; music_db?: number }
+  settings?: { music?: string | null; music_db?: number; pause_cut?: number }
   hook_lab?: { viewer: string; goal: string; ideas: HookIdea[]; best: number }
   revisions?: { time: number; summary: string; note?: string }[]
 }
@@ -129,7 +145,17 @@ export const api = {
   revise: (id: string, note: string) => j<Job>(fetch(`/api/projects/${id}/revise`, json("POST", { note }))),
   checkWords: (id: string) => j<CheckWord[]>(fetch(`/api/projects/${id}/check-words`)),
   uploadMedia: (id: string, file: File) =>
-    j<{ file: string; w: number; h: number }>(fetch(`/api/projects/${id}/media?name=${encodeURIComponent(file.name)}`, { method: "PUT", body: file })),
+    j<{ file: string; w: number; h: number; cutout: boolean; original?: string; library?: LibItem | null }>(
+      fetch(`/api/projects/${id}/media?name=${encodeURIComponent(file.name)}`, { method: "PUT", body: file })),
+  mediaFromLibrary: (id: string, item: string) =>
+    j<{ file: string; w: number; h: number; cutout: boolean }>(fetch(`/api/projects/${id}/media/library`, json("POST", { id: item }))),
+  plan: (id: string, sentences?: Sentence[], order?: string[]) =>
+    j<Clip[]>(fetch(`/api/projects/${id}/plan`, json("POST", { sentences, order }))),
+  library: () => j<Library>(fetch("/api/library")),
+  libraryUrl: (item: string) => `/api/library/file?id=${encodeURIComponent(item)}`,
+  addToLibrary: (file: File) =>
+    j<LibItem>(fetch(`/api/library?name=${encodeURIComponent(file.name)}`, { method: "PUT", body: file })),
+  deleteFromLibrary: (item: string) => j<{ ok: boolean }>(fetch(`/api/library?id=${encodeURIComponent(item)}`, { method: "DELETE" })),
   mediaUrl: (id: string, file: string) => `/api/projects/${id}/media/${encodeURIComponent(file)}`,
   brand: () => j<{ docs: Record<BrandDoc, string>; look: Record<string, unknown> | null }>(fetch("/api/brand")),
   saveBrand: (docs: Partial<Record<BrandDoc, string>>) => j<{ docs: Record<BrandDoc, string> }>(fetch("/api/brand", json("PUT", docs))),

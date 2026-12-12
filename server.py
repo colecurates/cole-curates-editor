@@ -5,6 +5,7 @@ from typing import Optional, List, Any
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel
 from engine import projects as P, trips as T
 from engine.config import UI_DIST, IS_MAC, EXPORTS_DIR, DATA_DIR
@@ -46,6 +47,15 @@ class ScriptReq(BaseModel):
     viewer: str = ""
     goal: str = "shares"
     rounds: int = 10
+
+
+class LibPick(BaseModel):
+    id: str
+
+
+class PlanReq(BaseModel):
+    sentences: Optional[List[Any]] = None
+    order: Optional[List[str]] = None
 
 
 class TripReq(BaseModel):
@@ -179,7 +189,7 @@ async def upload_media(pid: str, request: Request, name: str = "card.png"):
     tmp = P.pdir(pid) / f"upload-{int(time.time() * 1000)}{Path(name).suffix.lower()}"
     await _stream_to(request, tmp, 60)
     try:
-        return P.save_media(pid, name, tmp)
+        return await run_in_threadpool(P.save_media, pid, name, tmp)
     except ValueError as e:
         tmp.unlink(missing_ok=True)
         raise HTTPException(400, str(e))
@@ -191,6 +201,90 @@ def media_file(pid: str, fname: str):
     if f.parent != (P.pdir(pid) / "media").resolve() or not f.is_file():
         raise HTTPException(404)
     return FileResponse(f)
+
+
+@app.post("/api/projects/{pid}/media/library")
+def media_from_library(pid: str, req: LibPick):
+    _get(pid)
+    try:
+        return P.media_from_library(pid, req.id)
+    except ValueError as e:
+        raise HTTPException(404, str(e))
+
+
+_AUDIO = {}
+
+
+@app.post("/api/projects/{pid}/plan")
+def plan(pid: str, req: PlanReq):
+    """The exact clips the export will use, so the preview plays what gets rendered."""
+    from engine import story
+    p = _get(pid)
+    if "transcript" not in p:
+        return []
+    if req.sentences is not None:
+        p["sentences"] = req.sentences
+    if req.order is not None:
+        p["order"] = req.order
+    if pid not in _AUDIO:
+        if len(_AUDIO) >= 2:
+            _AUDIO.pop(next(iter(_AUDIO)))
+        _AUDIO[pid] = story.Audio(P.pdir(pid) / "audio16k.wav")
+    try:
+        return story.plan_clips(p, _AUDIO[pid])
+    except (KeyError, IndexError):
+        return []
+
+
+# ---------- graphics library ----------
+@app.get("/api/library")
+def library_items():
+    from engine import library
+    return library.items()
+
+
+@app.get("/api/library/file")
+def library_file(id: str):
+    from engine import library
+    f = library.path(id)
+    if not f:
+        raise HTTPException(404)
+    return FileResponse(f, media_type="image/png", headers={"Cache-Control": "max-age=3600"})
+
+
+@app.put("/api/library")
+async def library_add(request: Request, name: str = "graphic.png"):
+    from engine import library, cutout
+    ext = Path(name).suffix.lower()
+    if ext not in P.IMAGE_EXT:
+        raise HTTPException(400, "Use a photo or screenshot (PNG, JPG, WEBP or HEIC).")
+    IMPORTS_DIR.mkdir(parents=True, exist_ok=True)
+    tmp = IMPORTS_DIR / f"lib-{int(time.time() * 1000)}{ext}"
+    await _stream_to(request, tmp, 60)
+    src = tmp
+    try:
+        if ext in (".heic", ".heif") and IS_MAC:
+            src = tmp.with_suffix(".jpg")
+            subprocess.run(["sips", "-s", "format", "jpeg", str(tmp), "--out", str(src)], check=True, capture_output=True)
+        cut = tmp.with_name(tmp.stem + "_cut.png")
+        ok = await run_in_threadpool(cutout.make_cutout, src, cut)
+        if not ok:
+            raise HTTPException(400, "Couldn't cut that one out. It works best with one object or person in the photo.")
+        item = library.add_mine(cut, Path(name).stem)
+        cut.unlink(missing_ok=True)
+        return item
+    finally:
+        tmp.unlink(missing_ok=True)
+        if src != tmp:
+            src.unlink(missing_ok=True)
+
+
+@app.delete("/api/library")
+def library_delete(id: str):
+    from engine import library
+    if not library.delete_mine(id):
+        raise HTTPException(404)
+    return {"ok": True}
 
 
 # ---------- brand brain, looks, music, script coach ----------

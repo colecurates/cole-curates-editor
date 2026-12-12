@@ -109,7 +109,7 @@ export default function App() {
           <img src={TITLES[look.title]} alt="Cole Curates" draggable={false}
             className={cn("w-auto shrink-0 select-none drop-shadow-[0_3px_5px_rgba(0,0,0,0.5)]", look.title === "script" ? "h-12" : "h-8")} />
           <span className="chrome-3d font-['Bebas_Neue'] text-[30px] leading-none tracking-[0.12em]">STUDIO</span>
-          <span className="ml-1 rounded-full border border-[var(--coral)]/50 px-2 py-0.5 text-[10px] uppercase tracking-widest text-[var(--coral)]">v0.3</span>
+          <span className="ml-1 rounded-full border border-[var(--coral)]/50 px-2 py-0.5 text-[10px] uppercase tracking-widest text-[var(--coral)]">v0.4</span>
           <nav className="ml-6 flex gap-1">
             {nav.map((n) => (
               <button key={n.label} onClick={() => go(n.hash)}

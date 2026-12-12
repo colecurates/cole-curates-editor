@@ -3,13 +3,14 @@ import { ArrowDown, ArrowUp, Camera, ImageIcon, Pin, Sparkles, Tag, Eye, EyeOff 
 import { Badge } from "@/components/ui/badge"
 import { Slider } from "@/components/ui/slider"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
-import { api, fmt, pickFile, pollJob, type Project, type Sentence, type Word } from "@/lib/api"
+import { api, fmt, pollJob, type Project, type Sentence, type Word } from "@/lib/api"
 import ReviseBox from "./ReviseBox"
+import GraphicsPicker, { cardFromPick } from "./GraphicsPicker"
 import HookLab from "./HookLab"
 import { SiriOrb, SmoothButton, ORB_COLORS } from "./shims"
 import { cn } from "@/lib/utils"
 
-const FLAG_TEXT: Record<string, string> = { retake: "retake", filler: "filler", false_start: "false start" }
+const FLAG_TEXT: Record<string, string> = { retake: "retake", filler: "filler", false_start: "false start", unfinished: "unfinished" }
 
 interface Props {
   project: Project
@@ -53,17 +54,8 @@ export default function StoryList({ project, update, kept, onReload, saving }: P
     update({ order: o, sentences: project.sentences.map((x) => (x.id === id ? { ...x, hook: isHook, keep: isHook ? true : x.keep } : x)) })
   }
 
-  const [cardErr, setCardErr] = useState<string | null>(null)
-  const addCard = async (sid: string) => {
-    setCardErr(null)
-    const file = await pickFile("image/*,.heic,.heif")
-    if (!file) return
-    try {
-      const m = await api.uploadMedia(project.id, file)
-      const id = Math.random().toString(36).slice(2, 8)
-      update({ cards: [...(project.cards ?? []), { id, file: m.file, sid, w: m.w, h: m.h }] })
-    } catch (e) { setCardErr((e as Error).message) }
-  }
+  const [picker, setPicker] = useState<string | null>(null)
+  const addCard = (sid: string) => setPicker(sid)
   const cardsBySid = new Map<string, number>()
   for (const c of project.cards ?? []) cardsBySid.set(c.sid, (cardsBySid.get(c.sid) ?? 0) + 1)
   const ideaBySid = new Map((project.card_ideas ?? []).map((c) => [c.sid, c.idea]))
@@ -80,6 +72,10 @@ export default function StoryList({ project, update, kept, onReload, saving }: P
 
   return (
     <section className="flex min-h-0 flex-col border-r border-border/60">
+      {picker && (
+        <GraphicsPicker pid={project.id} line={byId.get(picker)?.text} onClose={() => setPicker(null)}
+          onPick={(m) => { update({ cards: [...(project.cards ?? []), cardFromPick(picker, m)] }); setPicker(null) }} />
+      )}
       <div className="max-h-[58%] space-y-3 overflow-y-auto border-b border-border/60 p-4">
         <div className="flex items-center gap-3">
           <div>
@@ -111,7 +107,6 @@ export default function StoryList({ project, update, kept, onReload, saving }: P
         <ReviseBox project={project} onReload={onReload} />
         <HookLab project={project} update={update} onReload={onReload}
           onPinOpening={(sid) => { if (!byId.get(sid)?.hook) pinHook(sid) }} />
-        {cardErr && <div className="text-xs text-[var(--coral)]">{cardErr}</div>}
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto px-2 py-2">
@@ -147,7 +142,7 @@ export default function StoryList({ project, update, kept, onReload, saving }: P
                   const v = window.prompt("Step label (leave empty to remove)", s.label ?? `step ${i + 1} · `)
                   if (v !== null) patchSentence(s.id, { label: v.trim() || null })
                 }}><Tag className="size-3.5" /></IconBtn>
-                <IconBtn tip="Add a photo or screenshot card" onClick={() => addCard(s.id)}><Camera className="size-3.5" /></IconBtn>
+                <IconBtn tip="Add a graphic (pops in while you say this)" onClick={() => addCard(s.id)}><Camera className="size-3.5" /></IconBtn>
                 <IconBtn tip="Move up" onClick={() => move(s.id, -1)}><ArrowUp className="size-3.5" /></IconBtn>
                 <IconBtn tip="Move down" onClick={() => move(s.id, 1)}><ArrowDown className="size-3.5" /></IconBtn>
               </div>

@@ -348,3 +348,6 @@ body { background: radial-gradient(1200px 600px at 10% -10%, #0f3a4a55, transpar
 .chrome-3d { background: linear-gradient(180deg,#ffffff 0%,#e4e9ee 28%,#7d8894 50%,#f2f5f8 62%,#a9b3bd 80%,#5c6670 100%);
   -webkit-background-clip: text; background-clip: text; color: transparent;
   filter: drop-shadow(0 1px 0 #c7ced5) drop-shadow(0 1px 0 #8e98a2) drop-shadow(0 1px 0 #5d6670) drop-shadow(0 3px 4px rgba(0,0,0,0.65)); }
+
+/* transparent-image backdrop for cut-outs */
+.checker { background-color: #10262f; background-image: linear-gradient(45deg, #17323d 25%, transparent 25%), linear-gradient(-45deg, #17323d 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #17323d 75%), linear-gradient(-45deg, transparent 75%, #17323d 75%); background-size: 16px 16px; background-position: 0 0, 0 8px, 8px -8px, -8px 0; }

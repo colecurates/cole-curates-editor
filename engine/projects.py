@@ -2,7 +2,7 @@
 import json, time, uuid, threading, traceback
 from pathlib import Path
 from .config import PROJECTS_DIR, EXPORTS_DIR, SETTINGS_FILE, DATA_DIR
-from . import media, transcribe, story, render as rnd, ai, brand, trips
+from . import media, transcribe, story, render as rnd, ai, brand, trips, cutout, library
 
 MUSIC_DIR = DATA_DIR / "music"
 MUSIC_EXT = (".mp3", ".m4a", ".wav", ".aac", ".aif", ".aiff")
@@ -16,7 +16,24 @@ def pdir(pid):
 
 
 def load(pid):
-    return json.loads((pdir(pid) / "project.json").read_text())
+    p = json.loads((pdir(pid) / "project.json").read_text())
+    if migrate(p):
+        save(p)
+    return p
+
+
+STYLE_V = 2
+
+
+def migrate(p):
+    """Bring projects made by older versions up to date (better sentence flags, quieter default look)."""
+    changed = story.migrate(p)
+    if p.get("style_v", 1) < STYLE_V:
+        # v0.4: nothing pops or sparkles unless Cole turns it on
+        p.setdefault("style", {}).update(pop=False, pop_numbers=False, accents=False)
+        p["style_v"] = STYLE_V
+        changed = True
+    return changed
 
 
 def save(p):
@@ -82,7 +99,7 @@ def import_video(src_path, name=None):
     pid = time.strftime("%Y%m%d-%H%M%S") + "-" + uuid.uuid4().hex[:4]
     pdir(pid).mkdir(parents=True)
     p = {"id": pid, "name": name or src.stem, "source": str(src), "status": "importing", "created": time.time(),
-         "hook": {"kicker": "", "text": "", "dur": 4.0}, "style": {}, "fixes": [], "settings": {"long_pause": 1.0},
+         "hook": {"kicker": "", "text": "", "dur": 4.0}, "style": {}, "fixes": [], "settings": {}, "style_v": STYLE_V,
          "sentences": [], "order": [], "exports": []}
     save(p)
 
@@ -300,9 +317,39 @@ def save_media(pid, name, data_iter_path):
         dst = mdir / f"{stem}{'.jpg' if ext == '.jpeg' else ext}"
         shutil.move(str(src), dst)
     from PIL import Image
+    # Try to cut the object out of its background (products, props, people). If it works, the card shows
+    # the cut-out (and it's saved to Cole's graphics library); if not, it stays a framed photo.
+    cut = mdir / f"{stem}_cut.png"
+    is_cut = False
+    try:
+        is_cut = cutout.make_cutout(dst, cut)
+    except Exception:
+        traceback.print_exc()
+    use = cut if is_cut else dst
+    with Image.open(use) as im:
+        w, h = im.size
+    lib = None
+    if is_cut:
+        try:
+            lib = library.add_mine(cut, Path(name).stem)
+        except Exception:
+            traceback.print_exc()
+    return {"file": use.name, "w": w, "h": h, "cutout": is_cut, "original": dst.name, "library": lib}
+
+
+def media_from_library(pid, item_id):
+    import shutil
+    from PIL import Image
+    src = library.path(item_id)
+    if not src:
+        raise ValueError("That graphic isn't in the library any more.")
+    mdir = pdir(pid) / "media"
+    mdir.mkdir(exist_ok=True)
+    dst = mdir / f"lib_{uuid.uuid4().hex[:8]}.png"
+    shutil.copy(src, dst)
     with Image.open(dst) as im:
         w, h = im.size
-    return {"file": dst.name, "w": w, "h": h}
+    return {"file": dst.name, "w": w, "h": h, "cutout": True}
 
 
 # ---------- script coach (before filming) ----------

@@ -8,9 +8,10 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Textarea } from "@/components/ui/textarea"
 import { Progress } from "@/components/ui/progress"
 import {
-  api, CARD_DEFAULTS, fmt, isNumberWord, pickFile, pollJob,
-  type Card, type CardFrame, type CardSide, type CheckWord, type Job, type Preset, type Project, type Style, type Word,
+  api, CARD_DEFAULTS, CUTOUT_DEFAULTS, cardAnim, fmt, isCutout, isNumberWord, pickFile, pollJob,
+  type Card, type CardAnim, type CardFrame, type CardSide, type CheckWord, type Job, type Preset, type Project, type Style, type Word,
 } from "@/lib/api"
+import GraphicsPicker, { cardFromPick } from "./GraphicsPicker"
 import { SmoothButton, VideoAmbient } from "./shims"
 import { cn } from "@/lib/utils"
 
@@ -94,6 +95,24 @@ function LookTab({ project, update }: { project: Project; update: (p: Partial<Pr
         <Swatches colors={KICKER_COLORS} value={st.kicker_color} onChange={(c) => setStyle({ kicker_color: c })} />
       </Field>
       <div className="h-px bg-border/60" />
+      <div className="space-y-3 rounded-xl border border-border p-3">
+        <div>
+          <div className="text-sm font-medium">Top label</div>
+          <div className="text-xs text-muted-foreground">Small words that stay up top the whole video, like "backpacker gift guide". Viewers who land mid-video know what they're watching.</div>
+        </div>
+        <Input value={(st.topic as string) ?? ""} placeholder="e.g. backpacker gift guide" maxLength={40}
+          onChange={(e) => setStyle({ topic: e.target.value })} className="h-8 text-sm" />
+        {!!st.topic && (
+          <>
+            <Field label={`Size: ${(st.topic_size as number) ?? 58}`}>
+              <Slider min={40} max={90} step={2} value={[(st.topic_size as number) ?? 58]} onValueChange={(v) => setStyle({ topic_size: v[0] })} />
+            </Field>
+            <Field label={`Height: ${Math.round((((st.topic_y as number) ?? 230) / 1920) * 100)}% down`}>
+              <Slider min={120} max={700} step={10} value={[(st.topic_y as number) ?? 230]} onValueChange={(v) => setStyle({ topic_y: v[0] })} />
+            </Field>
+          </>
+        )}
+      </div>
       <Field label="Caption case">
         <div className="grid grid-cols-3 gap-1 rounded-lg bg-muted p-1 text-xs">
           {(["lower", "as_said", "upper"] as const).map((c) => (
@@ -119,14 +138,14 @@ function LookTab({ project, update }: { project: Project; update: (p: Partial<Pr
             <div className="text-sm font-medium">Keyword pop</div>
             <div className="text-xs text-muted-foreground">Key words flash bigger in color. Pick them in Words.</div>
           </div>
-          <Switch checked={st.pop !== false} onCheckedChange={(v) => setStyle({ pop: v })} />
+          <Switch checked={!!st.pop} onCheckedChange={(v) => setStyle({ pop: v })} />
         </div>
-        {st.pop !== false && (
+        {!!st.pop && (
           <>
             <Swatches colors={POP_COLORS} value={st.pop_color} onChange={(c) => setStyle({ pop_color: c })} />
             <label className="flex items-center justify-between text-xs text-muted-foreground">
               Pop numbers and prices automatically
-              <Switch checked={st.pop_numbers !== false} onCheckedChange={(v) => setStyle({ pop_numbers: v })} />
+              <Switch checked={!!st.pop_numbers} onCheckedChange={(v) => setStyle({ pop_numbers: v })} />
             </label>
           </>
         )}
@@ -136,7 +155,7 @@ function LookTab({ project, update }: { project: Project; update: (p: Partial<Pr
           <div className="text-sm font-medium">Chrome star accents</div>
           <div className="text-xs text-muted-foreground">The emo beach touch, on the hook and step titles</div>
         </div>
-        <Switch checked={st.accents} onCheckedChange={(v) => setStyle({ accents: v })} />
+        <Switch checked={!!st.accents} onCheckedChange={(v) => setStyle({ accents: v })} />
       </div>
     </>
   )
@@ -225,33 +244,35 @@ function WordsTab({ project, words, update }: { project: Project; words: Word[];
   )
 }
 
-/* ---------------- Media: cards + music ---------------- */
+/* ---------------- Media: graphics + music ---------------- */
+const cardW = (c: Card) => c.width ?? (isCutout(c) ? CUTOUT_DEFAULTS.width : CARD_DEFAULTS.width)
+const cardY = (c: Card) => c.y ?? (isCutout(c) ? CUTOUT_DEFAULTS.y : CARD_DEFAULTS.y)
 function MediaTab({ project, update }: { project: Project; update: (p: Partial<Project>) => void }) {
   const cards = project.cards ?? []
   const byId = new Map(project.sentences.map((s) => [s.id, s]))
   const setCard = (id: string, patch: Partial<Card>) => update({ cards: cards.map((c) => (c.id === id ? { ...c, ...patch } : c)) })
-  const [err, setErr] = useState<string | null>(null)
-  const addFor = async (sid: string) => {
-    setErr(null)
-    const file = await pickFile("image/*,.heic,.heif")
-    if (!file) return
-    try {
-      const m = await api.uploadMedia(project.id, file)
-      update({ cards: [...cards, { id: Math.random().toString(36).slice(2, 8), file: m.file, sid, w: m.w, h: m.h }] })
-    } catch (e) { setErr((e as Error).message) }
+  const [picker, setPicker] = useState<string | null>(null)
+  const addFor = (sid: string) => setPicker(sid)
+  const setFrame = (c: Card, v: CardFrame) => {
+    // switching between the cut-out and a framed photo swaps which version of the image is shown
+    const file = v === "cutout" ? (c.cut ?? c.file) : (c.original ?? c.file)
+    setCard(c.id, { frame: v, file, tilt: null, ...(v === "cutout" ? {} : { anim: c.anim === "pop" ? "pop" : null }) })
   }
   const ideas = (project.card_ideas ?? []).filter((i) => !cards.some((c) => c.sid === i.sid) && byId.get(i.sid)?.keep)
 
   return (
     <>
       <section className="space-y-2">
-        <SectionTitle title="Photo & screenshot cards" sub="Add one from any sentence with the camera button. It slides in beside you while you say it." />
-        {err && <div className="text-xs text-[var(--coral)]">{err}</div>}
-        {cards.length === 0 && ideas.length === 0 && <div className="text-xs text-muted-foreground">No cards yet.</div>}
+        {picker && (
+          <GraphicsPicker pid={project.id} line={byId.get(picker)?.text} onClose={() => setPicker(null)}
+            onPick={(m) => { update({ cards: [...cards, cardFromPick(picker, m)] }); setPicker(null) }} />
+        )}
+        <SectionTitle title="Graphics" sub="Add one from any sentence with the camera button. Cut-outs pop in beside your head while you say it, like the products in your gift guide." />
+        {cards.length === 0 && ideas.length === 0 && <div className="text-xs text-muted-foreground">No graphics yet.</div>}
         {cards.map((c) => (
           <div key={c.id} className="space-y-2.5 rounded-xl border border-border/70 p-2.5">
             <div className="flex gap-2.5">
-              <img src={api.mediaUrl(project.id, c.file)} className="h-16 w-16 shrink-0 rounded-lg object-cover" />
+              <img src={api.mediaUrl(project.id, c.file)} className={cn("h-16 w-16 shrink-0 rounded-lg", isCutout(c) ? "checker object-contain p-1" : "object-cover")} />
               <div className="min-w-0 flex-1">
                 <div className="line-clamp-2 text-xs text-muted-foreground">“{byId.get(c.sid)?.text ?? "sentence was removed"}”</div>
                 {!byId.get(c.sid)?.keep && <div className="text-[11px] text-[var(--coral)]">This sentence is cut, so the card won't show.</div>}
@@ -260,10 +281,11 @@ function MediaTab({ project, update }: { project: Project; update: (p: Partial<P
             </div>
             <Seg options={[["left", "Left"], ["center", "Middle"], ["right", "Right"]]} value={c.side ?? CARD_DEFAULTS.side}
               onChange={(v) => setCard(c.id, { side: v as CardSide, tilt: null })} />
-            <Seg options={[["white", "White"], ["chrome", "Chrome"], ["seafoam", "Seafoam"], ["none", "None"]]} value={c.frame ?? CARD_DEFAULTS.frame}
-              onChange={(v) => setCard(c.id, { frame: v as CardFrame })} />
-            <MiniSlider label={`Size ${c.width ?? CARD_DEFAULTS.width}px`} min={260} max={760} step={10} value={c.width ?? CARD_DEFAULTS.width} onChange={(v) => setCard(c.id, { width: v })} />
-            <MiniSlider label={`Height ${Math.round(((c.y ?? CARD_DEFAULTS.y) / 1920) * 100)}% down`} min={280} max={1100} step={10} value={c.y ?? CARD_DEFAULTS.y} onChange={(v) => setCard(c.id, { y: v })} />
+            <Seg options={[...(c.cut || isCutout(c) ? [["cutout", "Cut-out"]] as [string, string][] : []), ["white", "White"], ["chrome", "Chrome"], ["seafoam", "Seafoam"], ["none", "None"]]}
+              value={c.frame ?? CARD_DEFAULTS.frame} onChange={(v) => setFrame(c, v as CardFrame)} />
+            <Seg options={[["pop", "Pop in"], ["slide", "Slide in"]]} value={cardAnim(c)} onChange={(v) => setCard(c.id, { anim: v as CardAnim })} />
+            <MiniSlider label={`Size ${cardW(c)}px`} min={200} max={760} step={10} value={cardW(c)} onChange={(v) => setCard(c.id, { width: v })} />
+            <MiniSlider label={`Height ${Math.round((cardY(c) / 1920) * 100)}% down`} min={280} max={1100} step={10} value={cardY(c)} onChange={(v) => setCard(c.id, { y: v })} />
             <MiniSlider label={`On screen ${(c.dur ?? CARD_DEFAULTS.dur).toFixed(1)}s`} min={1.5} max={8} step={0.1} value={c.dur ?? CARD_DEFAULTS.dur} onChange={(v) => setCard(c.id, { dur: v })} />
           </div>
         ))}

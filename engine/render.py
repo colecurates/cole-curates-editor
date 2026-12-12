@@ -13,8 +13,10 @@ DEFAULT_STYLE = {
     "hook_font": "Bebas Neue", "hook_size": 104, "hook_y": 70, "hook_color": "#FFFFFF",
     "kicker_font": "Inter Display Bold", "kicker_size": 54, "kicker_color": "#62E8C4",
     "label_size": 46, "label_y": 150, "label_dur": 2.6,
-    "accents": True, "accent_sticker": "star4",
-    "pop": True, "pop_color": "#FF6F61", "pop_scale": 118, "pop_numbers": True,
+    "accents": False, "accent_sticker": "star4",
+    "pop": False, "pop_color": "#FF6F61", "pop_scale": 118, "pop_numbers": False,
+    # top label that stays on the whole video (like "backpacker gift guide" in Cole's own edit)
+    "topic": "", "topic_font": "Inter SemiBold", "topic_size": 58, "topic_y": 230, "topic_color": "#FFFFFF",
     "grade": "eq=saturation=1.08:contrast=1.03,colorbalance=rs=0.02:bs=-0.01",
 }
 
@@ -24,16 +26,16 @@ STICKER_NAMES = ("star4", "star", "sparkle", "shell", "swirl")
 # One-click looks (like HyperFrames presets, but in Cole's colors). Each only sets the keys it lists.
 PRESETS = {
     "emo_beach": {"label": "Emo beach", "caption_case": "lower", "caption_color": "#FFFFFF", "hook_color": "#FFFFFF",
-                  "kicker_color": "#62E8C4", "accents": True, "accent_sticker": "star4",
+                  "kicker_color": "#62E8C4", "accent_sticker": "star4",
                   "grade": "eq=saturation=1.12:contrast=1.06,colorbalance=rs=-0.01:bs=0.03"},
     "sunset_coral": {"label": "Sunset coral", "caption_case": "lower", "caption_color": "#FFF4B8", "hook_color": "#FFFFFF",
-                     "kicker_color": "#FF6F61", "accents": True, "accent_sticker": "shell",
+                     "kicker_color": "#FF6F61", "accent_sticker": "shell",
                      "grade": "eq=saturation=1.1:contrast=1.03,colorbalance=rs=0.05:bs=-0.03"},
     "caribbean_blue": {"label": "Caribbean blue", "caption_case": "upper", "caption_color": "#FFFFFF",
-                       "hook_color": "#FFFFFF", "kicker_color": "#00AAE4", "accents": True, "accent_sticker": "swirl",
+                       "hook_color": "#FFFFFF", "kicker_color": "#00AAE4", "accent_sticker": "swirl",
                        "grade": "eq=saturation=1.18:contrast=1.04,colorbalance=bs=0.04:gs=0.01"},
     "clean_beach": {"label": "Clean & simple", "caption_case": "as_said", "caption_color": "#FFFFFF",
-                    "hook_color": "#FFFFFF", "kicker_color": "#FFF4B8", "accents": False,
+                    "hook_color": "#FFFFFF", "kicker_color": "#FFF4B8",
                     "grade": "eq=saturation=1.05:contrast=1.02"},
 }
 
@@ -127,6 +129,7 @@ Style: Cap,{S['caption_font']},{S['caption_size']},{ass_color(S['caption_color']
 Style: Kicker,{S['kicker_font']},{S['kicker_size']},{ass_color(S['kicker_color'])},&H00FFFFFF,&H00000000,&H64000000,0,1,0,0,100,100,1,0,1,0,3,8,60,60,{S['hook_y']},1
 Style: Hook,{S['hook_font']},{S['hook_size']},{ass_color(S['hook_color'])},&H00FFFFFF,&H00000000,&H78000000,0,0,0,0,100,100,2,0,1,0,4,8,60,60,{S['hook_y'] + S['kicker_size'] + 14},1
 Style: Label,{S['caption_font']},{S['label_size']},&H00FFFFFF,&H00FFFFFF,&H00000000,&H78000000,0,0,0,0,100,100,0,0,1,0,3,8,60,60,{S['label_y']},1
+Style: Topic,{S.get('topic_font', 'Inter SemiBold')},{S.get('topic_size', 58)},{ass_color(S.get('topic_color', '#FFFFFF'))},&H00FFFFFF,&H00000000,&H8C000000,0,0,0,0,100,100,0,0,1,0,2,8,60,60,{S.get('topic_y', 230)},1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
@@ -140,17 +143,22 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                 if t:
                     toks.append([c["out"] + (w["s"] - c["src_start"]), t, i])
     toks = apply_fixes(toks, project.get("fixes", []))
-    pops = set(project.get("emphasis", [])) if S.get("pop", True) else set()
+    pops = set(project.get("emphasis", [])) if S.get("pop") else set()
     sc = int(S.get("pop_scale", 118))
     pop_tag = (r"\c%s\fscx%d\fscy%d\t(0,90,\fscx%d\fscy%d)\t(90,200,\fscx%d\fscy%d)"
                % (ass_color(S.get("pop_color", "#FF6F61")), sc, sc, sc + 12, sc + 12, sc, sc))
     for k, (o, t, wi) in enumerate(toks):
         nxt = toks[k + 1][0] if k + 1 < len(toks) else o + 0.5
         t = t.lower() if S["caption_case"] == "lower" else (t.upper() if S["caption_case"] == "upper" else t)
-        pop = S.get("pop", True) and (wi in pops or (S.get("pop_numbers", True) and is_number_word(t)))
+        pop = bool(S.get("pop")) and (wi in pops or (S.get("pop_numbers") and is_number_word(t)))
         ev.append(r"Dialogue: 1,%s,%s,Cap,,0,0,0,,{\pos(%d,%d)\blur0.6%s}%s"
                   % (ts(o), ts(min(nxt, o + 0.9)), W // 2, S["caption_y"], pop_tag if pop else "", t))
     hd = float(hook.get("dur", 4.0))
+    topic = (S.get("topic") or "").strip()
+    if topic:
+        # the top label stays the whole video; with a hook on screen it comes in as the hook leaves
+        t0 = hd if hook.get("text") else 0
+        ev.append(r"Dialogue: 2,%s,%s,Topic,,0,0,0,,{\fad(250,0)\blur0.5}%s" % (ts(t0), ts(total), topic.replace("{", "(").replace("}", ")").replace("\n", r"\N")))
     if hook.get("text"):
         if hook.get("kicker"):
             ev.append(r"Dialogue: 3,%s,%s,Kicker,,0,0,0,,{\fad(150,250)\blur0.4}%s" % (ts(0), ts(hd), hook["kicker"]))
@@ -180,11 +188,13 @@ def render(project, project_dir, out_path, on_progress=None, music=None, music_d
     segs, timeline, tout = [], [], 0.0
     for i, c in enumerate(clips):
         d = c["src_end"] - c["src_start"]
-        fn = work / f"seg{i:03d}.mp4"
-        af = f"afade=t=in:d=0.04,afade=t=out:st={max(d - 0.06, 0):.3f}:d=0.06"
+        # PCM audio in the pieces: AAC pieces each carry encoder delay, which nibbles the first and last
+        # syllable at every join. Tiny fades sit in the silence padding, so no word is touched.
+        fn = work / f"seg{i:03d}.mov"
+        af = f"afade=t=in:d=0.012,afade=t=out:st={max(d - 0.025, 0):.3f}:d=0.025"
         subprocess.run([ffmpeg_bin(), "-v", "error", "-y", "-ss", f"{c['src_start']:.3f}", "-t", f"{d:.3f}", "-i", str(src),
                         "-vf", f"fps={FPS},setsar=1", "-af", af] + video_encoder_args("proxy") +
-                       ["-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", "-ar", "48000", str(fn)], check=True)
+                       ["-pix_fmt", "yuv420p", "-c:a", "pcm_s16le", "-ar", "48000", "-ac", "2", str(fn)], check=True)
         dur = float(subprocess.check_output([ffmpeg_bin("ffprobe"), "-v", "error", "-show_entries", "format=duration",
                                              "-of", "csv=p=0", str(fn)]))
         segs.append(fn)
@@ -193,7 +203,7 @@ def render(project, project_dir, out_path, on_progress=None, music=None, music_d
         if on_progress:
             on_progress(0.45 * (i + 1) / len(clips))
     (work / "list.txt").write_text("".join(f"file '{s.as_posix()}'\n" for s in segs))
-    cut = work / "cut.mp4"
+    cut = work / "cut.mov"
     subprocess.run([ffmpeg_bin(), "-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", str(work / "list.txt"),
                     "-c", "copy", str(cut)], check=True)
 
