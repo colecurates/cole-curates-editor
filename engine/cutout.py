@@ -79,15 +79,19 @@ def mac_subject_lift(src, dst):
     try:
         r = subprocess.run([sys.executable, "-m", "engine.cutout", "--vision", str(src), str(dst)], cwd=str(ROOT),
                            capture_output=True, text=True, timeout=45)
-        return r.returncode == 0 and Path(dst).exists() and Path(dst).stat().st_size > 0
-    except Exception:
+        ok = r.returncode == 0 and Path(dst).exists() and Path(dst).stat().st_size > 0
+        if not ok:
+            print(f"[cutout] subject lift failed ({r.returncode}): {(r.stderr or '').strip()[-800:]}", file=sys.stderr)
+        return ok
+    except Exception as e:
+        print(f"[cutout] subject lift error: {e}", file=sys.stderr)
         return False
 
 
 def _vision(src, dst):
     import Vision, Quartz
     from Foundation import NSURL
-    handler = Vision.VNImageRequestHandler.alloc().initWithURL_options_(NSURL.fileURLWithPath_(str(src)), {})
+    handler = Vision.VNImageRequestHandler.alloc().initWithURL_options_(NSURL.fileURLWithPath_(str(src)), None)
     req = Vision.VNGenerateForegroundInstanceMaskRequest.alloc().init()
     ok, err = handler.performRequests_error_([req], None)
     if not ok or not req.results():
