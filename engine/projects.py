@@ -22,15 +22,27 @@ def load(pid):
     return p
 
 
-STYLE_V = 2
+STYLE_V = 3
+OLD_FONTS = {"Inter SemiBold": "TikTok Sans SemiBold", "Bebas Neue": "TikTok Sans Bold",
+             "Inter Display Bold": "TikTok Sans Bold Slant"}
 
 
 def migrate(p):
     """Bring projects made by older versions up to date (better sentence flags, quieter default look)."""
     changed = story.migrate(p)
-    if p.get("style_v", 1) < STYLE_V:
-        # v0.4: nothing pops or sparkles unless Cole turns it on
-        p.setdefault("style", {}).update(pop=False, pop_numbers=False, accents=False)
+    v = p.get("style_v", 1)
+    if v < STYLE_V:
+        st = p.setdefault("style", {})
+        if v < 2:
+            # v0.4: nothing pops or sparkles unless Cole turns it on
+            st.update(pop=False, pop_numbers=False, accents=False)
+        if v < 3:
+            # v0.5: TikTok Sans everywhere (Bebas was condensed, so the hook gets a smaller size)
+            if st.get("hook_font") == "Bebas Neue" and st.get("hook_size"):
+                st["hook_size"] = int(round(float(st["hook_size"]) * 0.8))
+            for k in ("caption_font", "hook_font", "kicker_font", "topic_font"):
+                if st.get(k) in OLD_FONTS:
+                    st[k] = OLD_FONTS[st[k]]
         p["style_v"] = STYLE_V
         changed = True
     return changed

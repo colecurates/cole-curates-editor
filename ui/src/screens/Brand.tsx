@@ -56,7 +56,7 @@ export default function Brand() {
       <section className="flex min-h-0 flex-col gap-3 p-5">
         <div className="flex items-end gap-3">
           <div>
-            <div className="font-['Bebas_Neue'] text-3xl tracking-wide">Brand brain</div>
+            <div className="font-extrabold text-2xl tracking-tight">Brand brain</div>
             <p className="text-sm text-muted-foreground">Every AI step reads these notes first: story cut, hook lab, plain-words edits and script coach.</p>
           </div>
           <div className="flex-1" />

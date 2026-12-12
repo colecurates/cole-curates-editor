@@ -243,7 +243,7 @@ def _layout(draw, t, i, s):
     f_kick = _font("Inter-SemiBold.otf", 34 * s)
     ops.append(("text", (0, y), f"{t['name'].upper()}  ·  PLACE {i + 1} OF {n}", f_kick, COL["seafoam"], 4))
     y += 34 * s + 26 * s
-    f_name = _font("BebasNeue-Regular.ttf", 156 * s)
+    f_name = _font("TikTokSans-Black.ttf", 112 * s)
     for line in _wrap(draw, l["name"].upper(), f_name, W)[:2]:
         ops.append(("text", (0, y), line, f_name, COL["text"], 2)); y += 140 * s
     y += 34 * s

@@ -11,13 +11,14 @@ import Brand from "@/screens/Brand"
 import Trips from "@/screens/Trips"
 import { cn } from "@/lib/utils"
 
-export type Look = { logo: "vector" | "sculpted"; title: "script" | "rounded" }
-const LOGOS = { vector: "/conch.svg", sculpted: "/brand/conch.png" }
-const TITLES = { script: "/cole-curates-title.png", rounded: "/brand/title_rounded.png" }
+export type Look = { logo: "chrome" | "vector" | "sculpted"; title: "chrome3d" | "script" | "rounded" }
+const LOGOS = { chrome: "/brand/conch_chrome.png", vector: "/conch.svg", sculpted: "/brand/conch.png" }
+const TITLES = { chrome3d: "/brand/title_chrome.png", script: "/cole-curates-title.png", rounded: "/brand/title_rounded.png" }
 
 function loadLook(): Look {
-  try { return { logo: "sculpted", title: "script", ...JSON.parse(localStorage.getItem("cc_header") || "{}") } }
-  catch { return { logo: "sculpted", title: "script" } }
+  // v0.5 header: realistic chrome conch + 3D chrome lettering (new storage key so everyone starts on it)
+  try { return { logo: "chrome", title: "chrome3d", ...JSON.parse(localStorage.getItem("cc_header2") || "{}") } }
+  catch { return { logo: "chrome", title: "chrome3d" } }
 }
 
 function Pick<T extends string>({ value, options, onChange }: { value: T; options: [T, string, string][]; onChange: (v: T) => void }) {
@@ -55,10 +56,10 @@ function Settings({ onClose, look, setLook }: { onClose: () => void; look: Look;
         <div className="mt-6 space-y-3 border-t border-border/60 pt-4">
           <div className="text-xs uppercase tracking-wide text-muted-foreground">Header logo</div>
           <Pick value={look.logo} onChange={(logo) => setLook({ ...look, logo })}
-            options={[["vector", LOGOS.vector, "Clean conch"], ["sculpted", LOGOS.sculpted, "Sculpted conch"]]} />
+            options={[["chrome", LOGOS.chrome, "Chrome conch"], ["vector", LOGOS.vector, "Clean conch"], ["sculpted", LOGOS.sculpted, "Old sculpted"]]} />
           <div className="text-xs uppercase tracking-wide text-muted-foreground">Title lettering</div>
           <Pick value={look.title} onChange={(title) => setLook({ ...look, title })}
-            options={[["script", TITLES.script, "Script"], ["rounded", TITLES.rounded, "Bubble"]]} />
+            options={[["chrome3d", TITLES.chrome3d, "3D chrome"], ["script", TITLES.script, "Your logo photo"], ["rounded", TITLES.rounded, "Bubble"]]} />
         </div>
         <div className="mt-5 flex justify-end gap-2">
           <Button variant="ghost" onClick={onClose}>Close</Button>
@@ -89,7 +90,7 @@ export default function App() {
   const go = (hash: string) => { window.location.hash = hash; setRoute(parse()) }
   const [showSettings, setShowSettings] = useState(false)
   const [look, setLookState] = useState<Look>(loadLook())
-  const setLook = (l: Look) => { localStorage.setItem("cc_header", JSON.stringify(l)); setLookState(l) }
+  const setLook = (l: Look) => { localStorage.setItem("cc_header2", JSON.stringify(l)); setLookState(l) }
   const nav = [
     { hash: "", label: "Projects", icon: Film, active: route.screen === "home" || route.screen === "project" },
     { hash: "#/trips", label: "Trip shots", icon: MapPin, active: route.screen === "trips" },
@@ -99,18 +100,20 @@ export default function App() {
   return (
     <TooltipProvider>
       <div className="flex h-full flex-col">
-        <header className="flex h-16 shrink-0 items-center gap-3 border-b border-border/60 px-5">
+        <header className="flex h-[72px] shrink-0 items-center gap-4 border-b border-border/60 px-6">
           {route.screen === "project" && (
             <Button size="icon" variant="ghost" onClick={() => go("")} aria-label="Back to projects">
               <ArrowLeft />
             </Button>
           )}
-          <img src={LOGOS[look.logo]} alt="" className="size-12 shrink-0 object-contain drop-shadow-[0_2px_6px_rgba(0,0,0,0.6)]" />
-          <img src={TITLES[look.title]} alt="Cole Curates" draggable={false}
-            className={cn("w-auto shrink-0 select-none drop-shadow-[0_3px_5px_rgba(0,0,0,0.5)]", look.title === "script" ? "h-12" : "h-8")} />
-          <span className="chrome-3d font-['Bebas_Neue'] text-[30px] leading-none tracking-[0.12em]">STUDIO</span>
-          <span className="ml-1 rounded-full border border-[var(--coral)]/50 px-2 py-0.5 text-[10px] uppercase tracking-widest text-[var(--coral)]">v0.4</span>
-          <nav className="ml-6 flex gap-1">
+          <img src={LOGOS[look.logo]} alt="" className="h-11 w-auto shrink-0 object-contain drop-shadow-[0_2px_6px_rgba(0,0,0,0.6)]" />
+          <div className="flex shrink-0 items-end gap-2.5">
+            <img src={TITLES[look.title]} alt="Cole Curates" draggable={false}
+              className={cn("w-auto shrink-0 select-none drop-shadow-[0_3px_5px_rgba(0,0,0,0.5)]", look.title === "rounded" ? "h-8" : "h-11")} />
+            <span className="chrome-3d mb-1 text-[15px] font-black leading-none tracking-[0.32em]">STUDIO</span>
+            <span className="mb-1 text-[10px] font-medium tracking-wider text-muted-foreground">v0.5</span>
+          </div>
+          <nav className="ml-10 flex gap-1.5">
             {nav.map((n) => (
               <button key={n.label} onClick={() => go(n.hash)}
                 className={cn("flex items-center gap-1.5 rounded-full px-3 py-1.5 text-sm transition",

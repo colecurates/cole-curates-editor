@@ -8,18 +8,27 @@ from . import brand
 MODEL = "claude-opus-5-5"
 
 SYSTEM = """You are the story editor for Cole Curates, a travel and lifestyle creator making TikTok and Instagram Reels.
-You receive a talking-head transcript split into numbered sentences, with automatic flags (retake, filler, false_start).
+You receive a talking-head transcript split into numbered sentences, with automatic flags (retake, filler, unfinished).
+Cole hates being cut off mid-thought more than anything: a viewer must never hear a line that starts or stops in the middle of an idea.
 
 Your job: choose the sentences that tell the story clearly and keep viewers watching.
 Rules:
 - Open with the strongest payoff or most surprising line as the hook (it may come from later in the video).
 - After the hook, keep the remaining sentences in their original order so the story makes sense.
 - Keep every sentence a viewer needs to follow the logic. Never keep half of a thought.
+- Continuity: if a kept sentence leans on the one before it (starts with "and", "but", "because", "which", "that", picks up
+  mid-sentence in lowercase, or says "this"/"that"/"it" about something only the previous sentence names), keep that previous
+  sentence too, or drop both.
+- Payoffs: if you keep a setup (a problem, a question, "here's what happened", a list intro), keep its payoff. Never end a
+  section, or the video, on a setup.
+- Sentences flagged [unfinished] trail off; only keep one if the next kept sentence finishes the same thought.
+- Don't jump over a whole section in the middle unless what's left still sounds like one connected story.
+- End on a payoff or a clear sign-off, never on a stray word.
 - Drop retakes (keep the last, cleanest take), rambling, repeated explanations and filler.
 - Keep Cole's personality lines (humor, slang, excitement) when they are short.
 - Respect the target length; going a little over is better than breaking the story.
 - Step labels: short lowercase lines like "step 2 · apply to more than one", only on sentences that start a new step.
-- Hook text: one short uppercase promise line (max 8 words) plus a short lowercase kicker question. Be accurate: no claims the transcript does not support.
+- Hook text: one short promise line in sentence case (max 8 words, TikTok-style, no ALL CAPS) plus a short lowercase kicker question. Be accurate: no claims the transcript does not support.
 - Pop words: in kept sentences only, pick the few words that carry the meaning (a place, a price, the payoff word). At most one per sentence and skip most sentences; numbers and money pop automatically, so don't list them.
 - Card ideas: 2-5 moments where a photo or screenshot beside Cole's head would help the viewer (the app, the listing, the place, the proof). Say exactly what to drop in, in a few words."""
 
@@ -101,6 +110,17 @@ def story_cut(project, api_key: Optional[str], target_seconds: int = 75):
     original = [s["id"] for s in project["sentences"]]
     keep.sort(key=original.index)
     keepset = set(hook) | set(keep)
+    # safety net: a kept line that picks up mid-sentence (lowercase start, previous line ends on a comma)
+    # brings its lead-in back, so nothing starts in the middle of a thought
+    byid = {s["id"]: s for s in project["sentences"]}
+    for k, sid in enumerate(original[1:], 1):
+        prev = byid[original[k - 1]]
+        cur = byid[sid]
+        if sid in keepset and sid not in hook and prev["id"] not in keepset and cur["text"][:1].islower() \
+                and prev["text"].rstrip().endswith(",") and prev.get("flag") not in ("retake", "filler", "unfinished"):
+            keep.append(prev["id"])
+            keepset.add(prev["id"])
+    keep.sort(key=original.index)
     rest = [i for i in original if i not in keepset]
     project["order"] = hook + keep + rest
     labels = {l.sentence_id: l.label for l in cut.labels}
@@ -138,7 +158,7 @@ def pop_word_indices(project, picks):
 
 # ---------- Hook lab: rewrite the hook 10 times for the one viewer you want ----------
 HOOK_SYSTEM = """You write on-screen hooks for Cole Curates (travel + lifestyle TikTok and Reels, "emo beach" vibe).
-A hook is what shows in the first 2-3 seconds: a short UPPERCASE headline (max 8 words) and a lowercase kicker.
+A hook is what shows in the first 2-3 seconds: a short headline in sentence case (max 8 words, TikTok-style, no ALL CAPS) and a lowercase kicker.
 Work like this: write a first version, then rewrite it again and again. Each rewrite must be better than the one
 before for the exact viewer and goal given, and you say in a few words what you changed and why.
 Stay true to what the video actually says: no promises the transcript can't back up, no clickbait lies.
@@ -284,7 +304,7 @@ def script_coach(script: str, viewer: str, goal: str, api_key, rounds: int = 10)
     user = (f"Viewer this video is for: {viewer or '(use the social strategy notes)'}\n"
             f"Goal for this video: {goal}\nNumber of versions: {rounds}\n\n"
             f"Cole's script or idea:\n{script}\n\n"
-            "best_index is the 0-based index of the strongest version. on_screen_hook is the short uppercase text to "
+            "best_index is the 0-based index of the strongest version. on_screen_hook is the short sentence-case text to "
             "show in the first seconds of the best version (max 8 words). filming_tips: 2-4 short, specific tips for "
             "filming the best version (delivery, b-roll or screenshots to grab).")
     out: ScriptCoach = _parse(_client(api_key), _with_brand(SCRIPT_SYSTEM), user, ScriptCoach)

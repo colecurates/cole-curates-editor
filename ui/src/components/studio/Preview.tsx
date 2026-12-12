@@ -11,7 +11,14 @@ interface Seg { start: number; end: number; sids: string[]; outStart: number }
  *  audio: sentence edges land in the silence, restarts and half-finished sentences are left out),
  *  with captions / hook / labels / graphics drawn on top. */
 export default function Preview({ project, words }: { project: Project; words: Word[] }) {
-  const video = useRef<HTMLVideoElement>(null)
+  // Two copies of the working video take turns: while one plays a clip, the other is already parked at the
+  // start of the next clip, so every cut is instant (one video seeking at each cut makes a little hitch).
+  const vidA = useRef<HTMLVideoElement>(null)
+  const vidB = useRef<HTMLVideoElement>(null)
+  const vids = [vidA, vidB]
+  const actRef = useRef(0)
+  const [act, setAct] = useState(0)
+  const unlocked = useRef(false)
   const [playing, setPlaying] = useState(false)
   const [segIdx, setSegIdx] = useState(0)
   const [now, setNow] = useState(0)
@@ -47,30 +54,66 @@ export default function Preview({ project, words }: { project: Project; words: W
   }, [clips]) // eslint-disable-line react-hooks/exhaustive-deps
   const total = segs.length ? segs[segs.length - 1].outStart + (segs[segs.length - 1].end - segs[segs.length - 1].start) : 0
 
+  const park = (vi: number, n: number) => {
+    const v = vids[vi].current, sg = segs[n]
+    if (v && sg) { v.pause(); v.currentTime = sg.start }
+  }
   const restart = () => {
-    segRef.current = 0; setSegIdx(0)
-    if (video.current && segs[0]) video.current.currentTime = segs[0].start
+    segRef.current = 0; setSegIdx(0); actRef.current = 0; setAct(0)
+    park(0, 0); park(1, 1)
   }
   useEffect(() => { restart() }, [segs]) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     let raf = 0
     const loop = () => {
-      const v = video.current
+      const v = vids[actRef.current].current
       if (v && segs.length) {
-        const s = segs[segRef.current]
-        if (s && v.currentTime >= s.end) {
+        const sg = segs[segRef.current]
+        if (sg && !v.paused && v.currentTime >= sg.end - 0.015) {
           const n = segRef.current + 1
           if (n >= segs.length) { v.pause(); setPlaying(false) }
-          else { segRef.current = n; setSegIdx(n); v.currentTime = segs[n].start }
+          else {
+            const other = 1 - actRef.current
+            const w = vids[other].current
+            segRef.current = n; setSegIdx(n)
+            if (w && Math.abs(w.currentTime - segs[n].start) < 0.25) {
+              w.play().catch(() => { v.currentTime = segs[n].start; v.play() })
+              v.pause()
+              actRef.current = other; setAct(other)
+              if (segs[n + 1]) v.currentTime = segs[n + 1].start     // park the old one at the clip after next
+            } else {
+              v.currentTime = segs[n].start                           // not parked yet: plain seek
+              if (w && segs[n + 1]) w.currentTime = segs[n + 1].start
+            }
+          }
         }
-        setNow(v.currentTime)
+        setNow(vids[actRef.current].current?.currentTime ?? 0)
       }
       raf = requestAnimationFrame(loop)
     }
     raf = requestAnimationFrame(loop)
     return () => cancelAnimationFrame(raf)
-  }, [segs])
+  }, [segs]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const togglePlay = () => {
+    const v = vids[actRef.current].current, w = vids[1 - actRef.current].current
+    if (!v) return
+    if (!playing) {
+      if (segRef.current >= segs.length - 1 && now >= (segs[segRef.current]?.end ?? 0) - 0.05) restart()
+      const cur = vids[actRef.current].current!
+      if (w && !unlocked.current) {
+        // WebKit only lets a video play on its own after it has played once from a click: do it silently now
+        const t = w.currentTime
+        w.muted = true
+        w.play().then(() => { w.pause(); w.muted = false; w.currentTime = t }).catch(() => { w.muted = false })
+        unlocked.current = true
+      }
+      cur.play(); setPlaying(true)
+    } else {
+      v.pause(); setPlaying(false)
+    }
+  }
 
   const seg = segs[segIdx]
   const outT = seg ? seg.outStart + Math.max(0, now - seg.start) : 0
@@ -109,24 +152,26 @@ export default function Preview({ project, words }: { project: Project; words: W
   })
 
   return (
-    <section className="flex min-h-0 flex-col items-center justify-center gap-3 px-6">
+    <section className="flex min-h-0 flex-col items-center justify-center gap-4 px-8">
       <div className="relative overflow-hidden rounded-[28px] border border-border bg-black shadow-[0_0_80px_-20px_var(--seafoam)]"
         style={{ width: PW, height: PW * 16 / 9 }}>
-        <video ref={video} src={api.proxyUrl(project.id)} className="h-full w-full object-cover" playsInline
-          onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} />
+        {[vidA, vidB].map((r, i) => (
+          <video key={i} ref={r} src={api.proxyUrl(project.id)} preload="auto" playsInline
+            className="absolute inset-0 h-full w-full object-cover" style={{ opacity: act === i ? 1 : 0 }} />
+        ))}
         {!!st.topic && !showHook && (
           <div className="pointer-events-none absolute inset-x-0 text-center" style={{ top: ((st.topic_y as number) ?? 230) * K }}>
-            <span style={{ fontFamily: "Inter Cap", fontSize: ((st.topic_size as number) ?? 58) * K, color: (st.topic_color as string) ?? "#fff", textShadow: "0 2px 6px #0009" }}>{st.topic}</span>
+            <span style={{ fontFamily: (st.topic_font as string) ?? "TikTok Sans SemiBold", fontSize: ((st.topic_size as number) ?? 58) * K, color: (st.topic_color as string) ?? "#fff", textShadow: "0 2px 5px #0007" }}>{st.topic}</span>
           </div>
         )}
         {showHook && (
           <div className="pointer-events-none absolute inset-x-0 text-center" style={{ top: st.hook_y * K }}>
             {project.hook.kicker && (
-              <div style={{ fontFamily: "Inter Kicker", fontSize: (st.kicker_size as number ?? 54) * K, color: st.kicker_color, textShadow: "0 2px 6px #0008" }}>
+              <div style={{ fontFamily: (st.kicker_font as string) ?? "TikTok Sans Bold Slant", fontSize: (st.kicker_size as number ?? 50) * K, color: st.kicker_color, textShadow: "0 2px 6px #0008" }}>
                 {project.hook.kicker}
               </div>
             )}
-            <div className="whitespace-pre-line leading-[0.95]" style={{ fontFamily: "Bebas Neue", fontSize: st.hook_size * K, color: "#fff", textShadow: "0 3px 8px #000a", letterSpacing: 1 }}>
+            <div className="whitespace-pre-line leading-[1.08]" style={{ fontFamily: (st.hook_font as string) ?? "TikTok Sans Bold", fontSize: st.hook_size * K, color: "#fff", textShadow: "0 2px 5px #0007", padding: `0 ${70 * K}px` }}>
               {project.hook.text}
             </div>
             {st.accents && <img src="/star4.png" className="absolute animate-pulse" style={{ width: 90 * K, right: 70 * K, top: 30 * K }} />}
@@ -135,28 +180,28 @@ export default function Preview({ project, words }: { project: Project; words: W
         {label && !showHook && (
           <div className="pointer-events-none absolute inset-x-0 text-center" style={{ top: (st.label_y as number ?? 150) * K }}>
             {st.accents && <img src="/star4.png" className="mx-auto" style={{ width: 50 * K, marginBottom: 4 }} />}
-            <span style={{ fontFamily: "Inter Cap", fontSize: (st.label_size as number ?? 46) * K, color: "#fff", textShadow: "0 2px 6px #0009" }}>{label}</span>
+            <span style={{ fontFamily: (st.caption_font as string) ?? "TikTok Sans SemiBold", fontSize: (st.label_size as number ?? 46) * K, color: "#fff", textShadow: "0 2px 5px #0007" }}>{label}</span>
           </div>
         )}
         {liveCards.map(({ c, s0, e0 }) => <PreviewCard key={c.id} card={c} pid={project.id} t={outT} s0={s0} e0={e0} />)}
         {word && (
           <div className="pointer-events-none absolute inset-x-0 -translate-y-1/2 text-center" style={{ top: st.caption_y * K }}>
             <span style={{
-              fontFamily: "Inter Cap", fontSize: st.caption_size * K * (pop ? (st.pop_scale ?? 118) / 100 : 1),
-              color: pop ? st.pop_color : st.caption_color, textShadow: "0 2px 6px #000b",
+              fontFamily: (st.caption_font as string) ?? "TikTok Sans SemiBold", fontSize: st.caption_size * K * (pop ? (st.pop_scale ?? 118) / 100 : 1),
+              color: pop ? st.pop_color : st.caption_color, textShadow: "0 2px 5px #0007",
             }}>{word}</span>
           </div>
         )}
       </div>
       <div className="flex items-center gap-3">
         <button className="rounded-full bg-[var(--seafoam)] p-3 text-black transition hover:scale-105"
-          onClick={() => { const v = video.current!; if (v.paused) { if (segRef.current >= segs.length - 1 && now >= (seg?.end ?? 0) - 0.05) restart(); v.play() } else v.pause() }}>
+          onClick={togglePlay}>
           {playing ? <Pause className="size-5" /> : <Play className="size-5" />}
         </button>
         <button className="rounded-full border border-border p-2.5 text-muted-foreground hover:text-foreground" onClick={restart}><RotateCcw className="size-4" /></button>
         <span className="font-mono text-xs text-muted-foreground">{fmt(outT)} / {fmt(total)}</span>
       </div>
-      <p className="max-w-[380px] text-center text-[11px] text-muted-foreground">Live preview. The exported video snaps every cut to the quietest moment, so it plays slightly tighter.</p>
+      <p className="max-w-[380px] text-center text-[11px] text-muted-foreground">Live preview: plays exactly the cuts your export will have.</p>
     </section>
   )
 }

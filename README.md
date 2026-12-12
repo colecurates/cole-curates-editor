@@ -16,6 +16,24 @@ Everything runs on your Mac: videos never leave your computer. The optional AI f
 6. **Words**: fix mishearings ("chat you pt" → "ChatGPT").
 7. **Export** a 1080x1920 MP4 to `~/Movies/Cole Curates Studio/exports`, with edit notes saved next to it.
 
+### New in v0.5
+
+- **Cut-offs fixed at the root**: v0.4 still cut on the transcriber's word times, which usually end a word about
+  0.3 s early, so a short dip inside a word ("roof|top", "bath|room") looked like silence. Cuts now need a real pause
+  (at least 0.15 s of quiet in the audio) and can't reach into the neighbouring sentence. Checked by re-transcribing
+  the export: no word is split at any join.
+- **Smarter AI story cut**: it keeps the line a kept sentence leans on, never ends on a setup without its payoff,
+  and won't skip whole sections of the story.
+- **Seamless preview**: two players take turns, so cuts no longer hitch while you watch.
+- **TikTok Sans everywhere** (captions, hook, labels and the app itself), with a soft shadow instead of the white
+  outline. Long hooks wrap to fit the frame.
+- **"+ graphic" on every kept line** so it's obvious how graphics get added. Nothing pops in unless you add it.
+- **Silver chrome look**: 8 chrome stickers (backpack, suitcase, passport, map pin, camera, heart sunglasses, palm
+  tree, starfish) lead the Studio pack, plus a chrome conch logo, a 3D chrome "Cole Curates" title and a new Dock icon.
+- **More breathing room** across the editor.
+
+Fonts: TikTok Sans and Pacifico are bundled under the SIL Open Font License (see the OFL files next to them).
+
 ### New in v0.4 (lessons from Cole's own gift-guide edit)
 
 - **No more mid-sentence cuts**: half-finished sentences ("So you're gonna answer a few,") and restarts inside a
@@ -24,7 +42,7 @@ Everything runs on your Mac: videos never leave your computer. The optional AI f
   get nibbled at the joins. Only pauses over 1.6 s are trimmed.
 - **The preview plays the real cut**: what you see is exactly what gets exported.
 - **No random pop-ups**: keyword pop, number pop and chrome stars are now off unless you switch them on.
-- **Graphics library** (camera button on any sentence): upload a photo of the real product and the background is
+- **Graphics library** (now the "+ graphic" button on any kept line): upload a photo of the real product and the background is
   cut away (Apple's subject lift on macOS 14+, plain-background fallback). It pops in beside your head while you say
   that line and is saved to **Your cut-outs** for next time. The **Studio pack** has 12 emo beach stickers
   (backpack, suitcase, passport, plane, map pin, camera, heart sunglasses, coconut drink, palm tree, chrome conch,

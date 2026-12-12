@@ -8,15 +8,15 @@ from . import cards as C
 
 DEFAULT_STYLE = {
     "preset": "emo_beach",
-    "caption_font": "Inter SemiBold", "caption_size": 64, "caption_y": 1010, "caption_case": "lower",
+    "caption_font": "TikTok Sans SemiBold", "caption_size": 62, "caption_y": 1010, "caption_case": "lower",
     "caption_color": "#FFFFFF",
-    "hook_font": "Bebas Neue", "hook_size": 104, "hook_y": 70, "hook_color": "#FFFFFF",
-    "kicker_font": "Inter Display Bold", "kicker_size": 54, "kicker_color": "#62E8C4",
+    "hook_font": "TikTok Sans Bold", "hook_size": 82, "hook_y": 90, "hook_color": "#FFFFFF",
+    "kicker_font": "TikTok Sans Bold Slant", "kicker_size": 50, "kicker_color": "#62E8C4",
     "label_size": 46, "label_y": 150, "label_dur": 2.6,
     "accents": False, "accent_sticker": "star4",
     "pop": False, "pop_color": "#FF6F61", "pop_scale": 118, "pop_numbers": False,
     # top label that stays on the whole video (like "backpacker gift guide" in Cole's own edit)
-    "topic": "", "topic_font": "Inter SemiBold", "topic_size": 58, "topic_y": 230, "topic_color": "#FFFFFF",
+    "topic": "", "topic_font": "TikTok Sans SemiBold", "topic_size": 58, "topic_y": 230, "topic_color": "#FFFFFF",
     "grade": "eq=saturation=1.08:contrast=1.03,colorbalance=rs=0.02:bs=-0.01",
 }
 
@@ -40,7 +40,7 @@ PRESETS = {
 }
 
 # What Claude (and "Learn my style") may change, with safe ranges.
-LOOK_RANGES = {"caption_size": (40, 110), "caption_y": (500, 1650), "hook_size": (60, 150), "hook_y": (40, 600),
+LOOK_RANGES = {"caption_size": (40, 110), "caption_y": (500, 1650), "hook_size": (56, 130), "hook_y": (40, 600),
                "kicker_size": (30, 80), "label_size": (30, 80), "label_y": (60, 600), "label_dur": (1.0, 5.0)}
 LOOK_COLORS = ("caption_color", "kicker_color", "hook_color", "pop_color")
 
@@ -76,6 +76,38 @@ _NUM = re.compile(r"[\d$%€£]|^(hundred|thousand|million|billion|k)$", re.I)
 def is_number_word(t):
     """Money, counts and percentages pop automatically: they are what viewers remember."""
     return bool(_NUM.search(t.strip()))
+
+
+_FONT_FILES = {"TikTok Sans Medium": "TikTokSans-Medium.ttf", "TikTok Sans SemiBold": "TikTokSans-SemiBold.ttf",
+               "TikTok Sans Bold": "TikTokSans-Bold.ttf", "TikTok Sans Black": "TikTokSans-Black.ttf",
+               "TikTok Sans Bold Slant": "TikTokSans-BoldSlant.ttf"}
+
+
+def wrap(text, font_name, size, max_w=W - 140):
+    """Break text into balanced lines that fit max_w pixels (libass is told not to wrap on its own)."""
+    from PIL import ImageFont
+    text = (text or "").replace("{", "(").replace("}", ")")
+    f = FONTS / _FONT_FILES.get(font_name, "TikTokSans-SemiBold.ttf")
+    try:
+        font = ImageFont.truetype(str(f), int(size))
+    except OSError:
+        return text.replace("\n", r"\N")
+    out = []
+    for para in text.split("\n"):
+        words, lines, cur = para.split(), [], ""
+        for w_ in words:
+            trial = (cur + " " + w_).strip()
+            if cur and font.getlength(trial) > max_w:
+                lines.append(cur); cur = w_
+            else:
+                cur = trial
+        if cur:
+            lines.append(cur)
+        # balance two lines so the last one isn't a lonely word
+        if len(lines) == 2 and len(lines[1].split()) == 1 and len(lines[0].split()) > 2:
+            a = lines[0].split(); lines = [" ".join(a[:-1]), a[-1] + " " + lines[1]]
+        out.extend(lines)
+    return r"\N".join(out)
 
 
 def sentence_out_times(project, timeline):
@@ -125,11 +157,11 @@ ScaledBorderAndShadow: yes
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Cap,{S['caption_font']},{S['caption_size']},{ass_color(S['caption_color'])},&H00FFFFFF,&H00000000,&H78000000,0,0,0,0,100,100,0,0,1,0,3,5,0,0,0,1
-Style: Kicker,{S['kicker_font']},{S['kicker_size']},{ass_color(S['kicker_color'])},&H00FFFFFF,&H00000000,&H64000000,0,1,0,0,100,100,1,0,1,0,3,8,60,60,{S['hook_y']},1
-Style: Hook,{S['hook_font']},{S['hook_size']},{ass_color(S['hook_color'])},&H00FFFFFF,&H00000000,&H78000000,0,0,0,0,100,100,2,0,1,0,4,8,60,60,{S['hook_y'] + S['kicker_size'] + 14},1
-Style: Label,{S['caption_font']},{S['label_size']},&H00FFFFFF,&H00FFFFFF,&H00000000,&H78000000,0,0,0,0,100,100,0,0,1,0,3,8,60,60,{S['label_y']},1
-Style: Topic,{S.get('topic_font', 'Inter SemiBold')},{S.get('topic_size', 58)},{ass_color(S.get('topic_color', '#FFFFFF'))},&H00FFFFFF,&H00000000,&H8C000000,0,0,0,0,100,100,0,0,1,0,2,8,60,60,{S.get('topic_y', 230)},1
+Style: Cap,{S['caption_font']},{S['caption_size']},{ass_color(S['caption_color'])},&H00FFFFFF,&H00000000,&H9C000000,0,0,0,0,100,100,0,0,1,0,2,5,0,0,0,1
+Style: Kicker,{S['kicker_font']},{S['kicker_size']},{ass_color(S['kicker_color'])},&H00FFFFFF,&H00000000,&H9C000000,0,0,0,0,100,100,0,0,1,0,2,8,60,60,{S['hook_y']},1
+Style: Hook,{S['hook_font']},{S['hook_size']},{ass_color(S['hook_color'])},&H00FFFFFF,&H00000000,&H9C000000,0,0,0,0,100,100,0,0,1,0,2,8,70,70,{S['hook_y'] + S['kicker_size'] + 16},1
+Style: Label,{S['caption_font']},{S['label_size']},&H00FFFFFF,&H00FFFFFF,&H00000000,&H9C000000,0,0,0,0,100,100,0,0,1,0,2,8,60,60,{S['label_y']},1
+Style: Topic,{S.get('topic_font', 'TikTok Sans SemiBold')},{S.get('topic_size', 58)},{ass_color(S.get('topic_color', '#FFFFFF'))},&H00FFFFFF,&H00000000,&H9C000000,0,0,0,0,100,100,0,0,1,0,2,8,60,60,{S.get('topic_y', 230)},1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
@@ -158,11 +190,15 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     if topic:
         # the top label stays the whole video; with a hook on screen it comes in as the hook leaves
         t0 = hd if hook.get("text") else 0
-        ev.append(r"Dialogue: 2,%s,%s,Topic,,0,0,0,,{\fad(250,0)\blur0.5}%s" % (ts(t0), ts(total), topic.replace("{", "(").replace("}", ")").replace("\n", r"\N")))
+        ev.append(r"Dialogue: 2,%s,%s,Topic,,0,0,0,,{\fad(250,0)\blur0.5}%s" % (ts(t0), ts(total), wrap(topic, S.get("topic_font", "TikTok Sans SemiBold"), S.get("topic_size", 58))))
     if hook.get("text"):
+        hook_mv = S["hook_y"] + 0
         if hook.get("kicker"):
-            ev.append(r"Dialogue: 3,%s,%s,Kicker,,0,0,0,,{\fad(150,250)\blur0.4}%s" % (ts(0), ts(hd), hook["kicker"]))
-        ev.append(r"Dialogue: 3,%s,%s,Hook,,0,0,0,,{\fad(150,250)\blur0.4}%s" % (ts(0), ts(hd), hook["text"].replace("\n", r"\N")))
+            kick = wrap(hook["kicker"], S["kicker_font"], S["kicker_size"])
+            ev.append(r"Dialogue: 3,%s,%s,Kicker,,0,0,0,,{\fad(150,250)\blur0.4}%s" % (ts(0), ts(hd), kick))
+            # push the promise line down by however many lines the question took
+            hook_mv += int(round((kick.count(r"\N") + 1) * S["kicker_size"] * 1.15)) + 16
+        ev.append(r"Dialogue: 3,%s,%s,Hook,,0,0,%d,,{\fad(150,250)\blur0.4}%s" % (ts(0), ts(hd), hook_mv, wrap(hook["text"], S["hook_font"], S["hook_size"])))
     labels = []
     byid = {s["id"]: s for s in project["sentences"]}
     for c in timeline:
@@ -172,7 +208,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                 s = byid[sid]
                 t0 = c["out"] + max(0.0, s["start"] - c["src_start"])
                 labels.append(t0)
-                ev.append(r"Dialogue: 2,%s,%s,Label,,0,0,0,,{\fad(200,300)\blur0.4}%s" % (ts(t0), ts(t0 + S["label_dur"]), lab))
+                ev.append(r"Dialogue: 2,%s,%s,Label,,0,0,0,,{\fad(200,300)\blur0.4}%s" % (ts(t0), ts(t0 + S["label_dur"]), wrap(lab, S["caption_font"], S["label_size"])))
     return hdr + "\n".join(ev) + "\n", labels, hd
 
 

@@ -30,22 +30,22 @@ export default function StylePanel({ project, words, update, onReload }: Props) 
   return (
     <aside className="flex min-h-0 flex-col border-l border-border/60">
       <Tabs defaultValue="look" className="flex min-h-0 flex-1 flex-col">
-        <TabsList className="mx-4 mt-4 grid grid-cols-4">
+        <TabsList className="mx-5 mt-5 grid grid-cols-4">
           <TabsTrigger value="look">Look</TabsTrigger>
           <TabsTrigger value="words">Words</TabsTrigger>
           <TabsTrigger value="media">Media</TabsTrigger>
           <TabsTrigger value="export">Export</TabsTrigger>
         </TabsList>
-        <TabsContent value="look" className="min-h-0 flex-1 space-y-5 overflow-y-auto p-4">
+        <TabsContent value="look" className="min-h-0 flex-1 space-y-7 overflow-y-auto px-5 py-6">
           <LookTab project={project} update={update} />
         </TabsContent>
-        <TabsContent value="words" className="min-h-0 flex-1 space-y-5 overflow-y-auto p-4">
+        <TabsContent value="words" className="min-h-0 flex-1 space-y-7 overflow-y-auto px-5 py-6">
           <WordsTab project={project} words={words} update={update} />
         </TabsContent>
-        <TabsContent value="media" className="min-h-0 flex-1 space-y-5 overflow-y-auto p-4">
+        <TabsContent value="media" className="min-h-0 flex-1 space-y-7 overflow-y-auto px-5 py-6">
           <MediaTab project={project} update={update} />
         </TabsContent>
-        <TabsContent value="export" className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
+        <TabsContent value="export" className="min-h-0 flex-1 space-y-6 overflow-y-auto px-5 py-6">
           <ExportTab project={project} onReload={onReload} />
         </TabsContent>
       </Tabs>
@@ -95,7 +95,7 @@ function LookTab({ project, update }: { project: Project; update: (p: Partial<Pr
         <Swatches colors={KICKER_COLORS} value={st.kicker_color} onChange={(c) => setStyle({ kicker_color: c })} />
       </Field>
       <div className="h-px bg-border/60" />
-      <div className="space-y-3 rounded-xl border border-border p-3">
+      <div className="space-y-3.5 rounded-2xl border border-border p-4">
         <div>
           <div className="text-sm font-medium">Top label</div>
           <div className="text-xs text-muted-foreground">Small words that stay up top the whole video, like "backpacker gift guide". Viewers who land mid-video know what they're watching.</div>
@@ -132,7 +132,7 @@ function LookTab({ project, update }: { project: Project; update: (p: Partial<Pr
       <Field label="Caption color">
         <Swatches colors={CAPTION_COLORS} value={st.caption_color} onChange={(c) => setStyle({ caption_color: c })} />
       </Field>
-      <div className="space-y-3 rounded-xl border border-border p-3">
+      <div className="space-y-3.5 rounded-2xl border border-border p-4">
         <div className="flex items-center justify-between">
           <div>
             <div className="text-sm font-medium">Keyword pop</div>
@@ -150,7 +150,7 @@ function LookTab({ project, update }: { project: Project; update: (p: Partial<Pr
           </>
         )}
       </div>
-      <div className="flex items-center justify-between rounded-xl border border-border p-3">
+      <div className="flex items-center justify-between rounded-2xl border border-border p-4">
         <div>
           <div className="text-sm font-medium">Chrome star accents</div>
           <div className="text-xs text-muted-foreground">The emo beach touch, on the hook and step titles</div>
@@ -388,11 +388,11 @@ function ExportTab({ project, onReload }: { project: Project; onReload: () => Pr
 
 /* ---------------- bits ---------------- */
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
-  return <div className="space-y-2"><Label className="text-xs uppercase tracking-wide text-muted-foreground">{label}</Label>{children}</div>
+  return <div className="space-y-2.5"><Label className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">{label}</Label>{children}</div>
 }
 
 function SectionTitle({ title, sub }: { title: string; sub: string }) {
-  return <div><div className="text-sm font-medium">{title}</div><div className="text-xs text-muted-foreground">{sub}</div></div>
+  return <div className="space-y-1"><div className="text-sm font-semibold">{title}</div><div className="text-xs leading-relaxed text-muted-foreground">{sub}</div></div>
 }
 
 function Chip({ active, onClick, children }: { active: boolean; onClick: () => void; children: React.ReactNode }) {

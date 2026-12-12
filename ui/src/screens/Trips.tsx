@@ -61,7 +61,7 @@ export default function Trips() {
     <div className="grid h-full min-h-0 grid-cols-[400px_1fr]">
       <section className="flex min-h-0 flex-col gap-4 overflow-y-auto border-r border-border/60 p-5">
         <div>
-          <div className="font-['Bebas_Neue'] text-3xl tracking-wide">Trip shot list</div>
+          <div className="font-extrabold text-2xl tracking-tight">Trip shot list</div>
           <p className="text-sm text-muted-foreground">
             Plan before you go so you don't have to think while you're there. Every place gets one capture window:
             three clips in about two minutes, then the phone goes away and you just enjoy it.
@@ -148,7 +148,7 @@ function TripView({ trip, update, remove }: {
     <div className="mx-auto max-w-5xl space-y-5">
       <div className="flex flex-wrap items-end gap-3">
         <div className="min-w-0 flex-1">
-          <div className="font-['Bebas_Neue'] text-4xl leading-none tracking-wide">{trip.name}</div>
+          <div className="font-extrabold text-3xl leading-none tracking-tight">{trip.name}</div>
           <div className="mt-1.5 text-sm text-muted-foreground">
             {trip.plan.locations.length} places · <span className="tabular-nums text-foreground">{done} of {total}</span> clips captured ·{" "}
             {trip.source === "claude" ? "planned by Claude" : "built-in plan"}
@@ -213,7 +213,7 @@ function PlaceCard({ i, place, checked, onToggle, onChange, card, onBig }: {
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">
             <span className="font-mono text-xs text-muted-foreground">{i + 1}</span>
-            <div className="min-w-0 flex-1 truncate font-['Bebas_Neue'] text-2xl leading-none tracking-wide">{place.name}</div>
+            <div className="min-w-0 flex-1 truncate font-extrabold text-xl leading-none tracking-tight">{place.name}</div>
             <span className="text-xs tabular-nums text-muted-foreground">{doneHere}/{place.shots.length}</span>
             <button onClick={() => { if (edit) onChange(draft); setEdit(!edit) }}
               className={cn("rounded-md p-1 text-muted-foreground hover:text-foreground", edit && "text-[var(--seafoam)]")}

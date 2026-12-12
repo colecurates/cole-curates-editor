@@ -41,7 +41,7 @@ export default function ScriptCoach() {
     <div className="grid h-full min-h-0 grid-cols-[420px_1fr]">
       <section className="flex min-h-0 flex-col gap-4 overflow-y-auto border-r border-border/60 p-5">
         <div>
-          <div className="font-['Bebas_Neue'] text-3xl tracking-wide">Script coach</div>
+          <div className="font-extrabold text-2xl tracking-tight">Script coach</div>
           <p className="text-sm text-muted-foreground">
             The script decides if people stay, more than the edit does. Paste a rough script or just the idea,
             pick who it's for and what you want them to do, and get {rounds} rewrites, each one sharper than the last.
@@ -107,7 +107,7 @@ function Results({ run }: { run: ScriptRun }) {
       {best && (
         <div className="rounded-2xl border border-[var(--seafoam)]/60 bg-[var(--seafoam)]/[0.07] p-5 shadow-[0_0_60px_-30px_var(--seafoam)]">
           <div className="flex items-center gap-2 text-xs uppercase tracking-widest text-[var(--seafoam)]"><Star className="size-3.5 fill-current" /> Best version · #{run.best + 1}</div>
-          <div className="mt-3 font-['Bebas_Neue'] text-4xl leading-none tracking-wide">{run.on_screen_hook}</div>
+          <div className="mt-3 font-extrabold text-3xl leading-none tracking-tight">{run.on_screen_hook}</div>
           <div className="mt-1 text-xs text-muted-foreground">on-screen hook</div>
           <p className="mt-4 text-lg font-medium">{best.hook_line}</p>
           <p className="mt-2 whitespace-pre-line leading-relaxed text-foreground/90">{best.script}</p>

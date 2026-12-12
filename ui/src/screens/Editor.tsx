@@ -49,7 +49,7 @@ export default function Editor({ id }: { id: string }) {
   if (!project) return <div className="grid h-full place-items-center"><AILoader label="Opening project" /></div>
 
   return (
-    <div className="grid h-full min-h-0 grid-cols-[minmax(420px,1fr)_auto_360px] gap-0">
+    <div className="grid h-full min-h-0 grid-cols-[minmax(440px,1fr)_auto_400px] gap-0">
       <StoryList project={project} words={words} update={update} kept={kept} onReload={reload} saving={saving} />
       <Preview project={project} words={words} />
       <StylePanel project={project} words={words} update={update} onReload={reload} />

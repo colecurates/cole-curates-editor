@@ -1,5 +1,5 @@
 import { useState } from "react"
-import { ArrowDown, ArrowUp, Camera, ImageIcon, Pin, Sparkles, Tag, Eye, EyeOff } from "lucide-react"
+import { ArrowDown, ArrowUp, Camera, ImageIcon, Pin, Plus, Sparkles, Tag, Eye, EyeOff } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Slider } from "@/components/ui/slider"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
@@ -76,13 +76,14 @@ export default function StoryList({ project, update, kept, onReload, saving }: P
         <GraphicsPicker pid={project.id} line={byId.get(picker)?.text} onClose={() => setPicker(null)}
           onPick={(m) => { update({ cards: [...(project.cards ?? []), cardFromPick(picker, m)] }); setPicker(null) }} />
       )}
-      <div className="max-h-[58%] space-y-3 overflow-y-auto border-b border-border/60 p-4">
+      <div className="max-h-[56%] space-y-4 overflow-y-auto border-b border-border/60 px-5 py-5">
         <div className="flex items-center gap-3">
           <div>
-            <div className="font-['Bebas_Neue'] text-2xl tracking-wide">Story</div>
-            <div className="text-xs text-muted-foreground">
+            <div className="font-extrabold text-xl tracking-tight">Story</div>
+            <div className="mt-0.5 text-xs text-muted-foreground">
               {kept.count} sentences · about {fmt(kept.secs)} of {fmt(project.duration)} {saving && "· saving…"}
             </div>
+            <div className="mt-1 text-[11px] text-muted-foreground/80">Tap a line to keep or cut it. Tap <span className="text-[var(--carib)]">+ graphic</span> to pop a product in beside you while you say it.</div>
           </div>
           <div className="flex-1" />
           <Tooltip><TooltipTrigger asChild>
@@ -91,7 +92,7 @@ export default function StoryList({ project, update, kept, onReload, saving }: P
             </button>
           </TooltipTrigger><TooltipContent>{showCut ? "Hide cut sentences" : "Show cut sentences"}</TooltipContent></Tooltip>
         </div>
-        <div className="flex items-center gap-3 rounded-xl border border-border bg-card/70 p-3">
+        <div className="flex items-center gap-3 rounded-2xl border border-border bg-card/70 px-4 py-3.5">
           {ai.running ? <SiriOrb size="44px" state="thinking" colors={ORB_COLORS} /> : <Sparkles className="size-5 text-[var(--seafoam)]" />}
           <div className="flex-1">
             <div className="text-sm font-medium">AI story cut</div>
@@ -109,12 +110,12 @@ export default function StoryList({ project, update, kept, onReload, saving }: P
           onPinOpening={(sid) => { if (!byId.get(sid)?.hook) pinHook(sid) }} />
       </div>
 
-      <div className="min-h-0 flex-1 overflow-y-auto px-2 py-2">
+      <div className="min-h-0 flex-1 overflow-y-auto px-3 py-3">
         {ordered.map((s, i) => {
           if (!showCut && !s.keep) return null
           return (
             <div key={s.id} className={cn(
-              "group mb-1 flex items-start gap-2 rounded-xl border border-transparent px-3 py-2 transition",
+              "group mb-2 flex items-start gap-3 rounded-2xl border border-transparent px-4 py-3 transition",
               s.keep ? "bg-card/70 hover:border-border" : "opacity-45 hover:opacity-80",
               s.hook && "border-[var(--coral)]/60 bg-[var(--coral)]/10",
             )}>
@@ -126,9 +127,9 @@ export default function StoryList({ project, update, kept, onReload, saving }: P
                   {s.hook && <Badge className="bg-[var(--coral)] text-[10px] text-black">HOOK</Badge>}
                   {s.flag && <Badge variant="outline" className="text-[10px]">{FLAG_TEXT[s.flag]}</Badge>}
                   {s.label && <Badge variant="secondary" className="text-[10px] text-[var(--seafoam)]">{s.label}</Badge>}
-                  {cardsBySid.has(s.id) && <Badge variant="outline" className="gap-1 border-[var(--carib)]/60 text-[10px] text-[var(--carib)]"><ImageIcon className="size-3" />card</Badge>}
+                  {cardsBySid.has(s.id) && <Badge variant="outline" className="gap-1 border-[var(--carib)]/60 text-[10px] text-[var(--carib)]"><ImageIcon className="size-3" />graphic</Badge>}
                 </div>
-                <p className={cn("text-sm leading-snug", !s.keep && "line-through")}>{s.text}</p>
+                <p className={cn("mt-0.5 text-sm leading-relaxed", !s.keep && "line-through")}>{s.text}</p>
                 {s.keep && ideaBySid.has(s.id) && !cardsBySid.has(s.id) && (
                   <button className="mt-1 flex items-center gap-1 text-left text-[11px] text-[var(--carib)] hover:underline"
                     onClick={(e) => { e.stopPropagation(); addCard(s.id) }}>
@@ -136,13 +137,18 @@ export default function StoryList({ project, update, kept, onReload, saving }: P
                   </button>
                 )}
               </div>
+              {s.keep && (
+                <button onClick={() => addCard(s.id)} title="Pop a graphic in beside you while you say this"
+                  className="mt-0.5 flex shrink-0 items-center gap-1 rounded-full border border-[var(--carib)]/50 px-2 py-0.5 text-[11px] text-[var(--carib)] transition hover:bg-[var(--carib)]/15">
+                  <Plus className="size-3" /> {cardsBySid.has(s.id) ? "another" : "graphic"}
+                </button>
+              )}
               <div className="flex shrink-0 items-start gap-0.5 opacity-0 transition group-hover:opacity-100">
                 <IconBtn tip={s.hook ? "Unpin hook" : "Pin as hook (plays first)"} onClick={() => pinHook(s.id)}><Pin className={cn("size-3.5", s.hook && "text-[var(--coral)]")} /></IconBtn>
                 <IconBtn tip="Step label" onClick={() => {
                   const v = window.prompt("Step label (leave empty to remove)", s.label ?? `step ${i + 1} · `)
                   if (v !== null) patchSentence(s.id, { label: v.trim() || null })
                 }}><Tag className="size-3.5" /></IconBtn>
-                <IconBtn tip="Add a graphic (pops in while you say this)" onClick={() => addCard(s.id)}><Camera className="size-3.5" /></IconBtn>
                 <IconBtn tip="Move up" onClick={() => move(s.id, -1)}><ArrowUp className="size-3.5" /></IconBtn>
                 <IconBtn tip="Move down" onClick={() => move(s.id, 1)}><ArrowDown className="size-3.5" /></IconBtn>
               </div>

@@ -7,7 +7,7 @@
 
 @theme inline {
     --font-heading: var(--font-sans);
-    --font-sans: 'Geist Variable', sans-serif;
+    --font-sans: 'TikTok Sans', 'Geist Variable', sans-serif;
     --color-sidebar-ring: var(--sidebar-ring);
     --color-sidebar-border: var(--sidebar-border);
     --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
@@ -340,6 +340,13 @@
 html, body, #root { height: 100%; }
 body { background: radial-gradient(1200px 600px at 10% -10%, #0f3a4a55, transparent), radial-gradient(900px 500px at 110% 10%, #ff6f6122, transparent), var(--background); color: var(--foreground); }
 @font-face { font-family: "Bebas Neue"; src: url("/fonts/BebasNeue-Regular.ttf"); }
+/* TikTok Sans (OFL): the variable font for the app, static cuts with the same names the video renderer uses */
+@font-face { font-family: "TikTok Sans"; src: url("/fonts/TikTokSans-VF.ttf"); font-weight: 300 900; font-display: swap; }
+@font-face { font-family: "TikTok Sans Medium"; src: url("/fonts/TikTokSans-Medium.ttf"); }
+@font-face { font-family: "TikTok Sans SemiBold"; src: url("/fonts/TikTokSans-SemiBold.ttf"); }
+@font-face { font-family: "TikTok Sans Bold"; src: url("/fonts/TikTokSans-Bold.ttf"); }
+@font-face { font-family: "TikTok Sans Black"; src: url("/fonts/TikTokSans-Black.ttf"); }
+@font-face { font-family: "TikTok Sans Bold Slant"; src: url("/fonts/TikTokSans-BoldSlant.ttf"); }
 @font-face { font-family: "Inter Cap"; src: url("/fonts/Inter-SemiBold.otf"); }
 @font-face { font-family: "Inter Kicker"; src: url("/fonts/Inter-BoldItalic.otf"); }
 .chrome-text { background: linear-gradient(100deg,#9fb6c4 0%,#ffffff 18%,#5d7486 34%,#e6f6ff 48%,#3f5566 64%,#c9e8f2 80%,#6c8496 100%); -webkit-background-clip: text; background-clip: text; color: transparent; }

@@ -51,7 +51,7 @@ export default function Home({ onOpen }: { onOpen: (id: string) => void }) {
 
   return (
     <div className="h-full overflow-y-auto"><div className="mx-auto max-w-6xl px-8 py-10">
-      <h1 className="font-['Bebas_Neue'] text-5xl tracking-wide">New video</h1>
+      <h1 className="font-extrabold text-4xl tracking-tight">New video</h1>
       <p className="mt-1 text-muted-foreground">Drop a raw clip. I'll transcribe it, flag retakes and dead air, and get it ready to cut.</p>
       <div className="mt-6 grid gap-4 md:grid-cols-[1fr_320px]">
         <AnimatedFileUpload multiple={false} accept="video/*,.mov,.mp4,.m4v" onFilesSelected={onFiles} />
@@ -70,7 +70,7 @@ export default function Home({ onOpen }: { onOpen: (id: string) => void }) {
         </div>
       </div>
 
-      <h2 className="mt-12 font-['Bebas_Neue'] text-3xl tracking-wide">Your projects</h2>
+      <h2 className="mt-12 font-extrabold text-2xl tracking-tight">Your projects</h2>
       {projects.length === 0 && <p className="mt-2 text-sm text-muted-foreground">Nothing yet. Your first edit will show up here.</p>}
       <div className="mt-4 grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-5">
         {projects.map((p) => (

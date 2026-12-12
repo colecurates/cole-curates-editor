@@ -71,7 +71,7 @@ export default function HookLab({ project, update, onReload, onPinOpening }: Pro
                     <span className="mt-0.5 w-5 shrink-0 font-mono text-[11px] text-muted-foreground">{i + 1}</span>
                     <div className="min-w-0 flex-1">
                       <div className="text-xs italic text-[var(--seafoam)]">{h.kicker}</div>
-                      <div className="font-['Bebas_Neue'] text-xl leading-tight tracking-wide">{h.headline}</div>
+                      <div className="font-extrabold text-lg leading-tight tracking-tight">{h.headline}</div>
                       <div className="mt-0.5 text-[11px] text-muted-foreground">{h.what_changed}</div>
                       {h.opening_sentence_id && byId.get(h.opening_sentence_id) && (
                         <div className="mt-1 truncate text-[11px] text-muted-foreground">opens with: “{byId.get(h.opening_sentence_id)!.text}”</div>

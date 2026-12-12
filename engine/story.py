@@ -184,41 +184,64 @@ class Audio:
                 best = (sc, float(t))
         return best[1]
 
-    def onset(self, s, floor):
-        """Where the first sound of a word really starts (the transcriber's start is often late)."""
-        t = s
-        while t - 0.01 > floor and self._e(t - 0.01) > self.thr:
-            t -= 0.01
-        return t
+    # A word is only over when the audio stays quiet for a while. The gap inside a word ("roof|top",
+    # "bath|room") can be 100 ms of near silence, so a cut needs QUIET seconds of quiet in a row. The
+    # transcriber's word times are only a hint: it often ends words ~0.3 s early and starts the next
+    # word early too, so we search past them.
+    QUIET = 0.15
+    REACH = 0.7
 
-    def offset(self, e, ceil):
-        """Where the last sound of a word has faded (the transcriber's end is often early)."""
-        t = e
-        while t + 0.01 < ceil and self._e(t) > self.thr:
-            t += 0.01
-        return t
+    def _quiet(self, i):
+        return 0 <= i < len(self.env) and self.env[i] <= self.thr
 
-    def clip_start(self, s, prev_e):
-        floor = min(max(prev_e + 0.02, s - 0.6, 0.0), max(s - 0.02, 0.0))
-        on = min(self.onset(s, floor), s)
-        if on <= floor + 0.011:          # sound runs right up to the previous word: cut in the dip between them
-            return self.quietest(floor, s + 0.02, s - 0.05)
-        prv = on                         # don't start inside whatever sound came before
-        while prv - 0.01 > floor and self._e(prv - 0.01) <= self.thr * 1.5:
-            prv -= 0.01
-        lo = max(floor, on - 0.18, prv + 0.02)
-        return self.quietest(lo, max(min(on - 0.06, s - 0.06), lo + 0.04), on - 0.1)
+    def _runs(self, i0, i1):
+        """Quiet runs [a, b) (frame indices) inside [i0, i1)."""
+        out, a = [], None
+        for i in range(max(i0, 0), min(i1, len(self.env))):
+            if self._quiet(i):
+                a = i if a is None else a
+            elif a is not None:
+                out.append((a, i)); a = None
+        if a is not None:
+            out.append((a, min(i1, len(self.env))))
+        return out
 
-    def clip_end(self, e, next_s):
-        ceil = max(min(next_s - 0.02, e + 0.9), e + 0.02)
-        off = max(self.offset(e, ceil), e)
-        if off >= ceil - 0.011:          # sound runs right into the next word: cut in the dip between them
-            return self.quietest(max(e - 0.02, ceil - 0.6), ceil, e + 0.05)
-        nxt = off                        # don't let the tail run into whatever sound comes next
-        while nxt + 0.01 < ceil and self._e(nxt) <= self.thr * 1.5:
-            nxt += 0.01
-        hi = max(min(ceil, off + 0.2, nxt - 0.02), off + 0.02)
-        return self.quietest(min(off + 0.06, hi - 0.02), hi, off + 0.1)
+    def clip_end(self, e, next_s=None):
+        """Cut point after a line whose last word the transcriber ends at e: in the first real pause after it.
+        next_s (the next word's transcriber start) is often early, so the pause may begin a little after it."""
+        lim = e + self.REACH if next_s is None else min(e + self.REACH, max(next_s + 0.25, e + 0.15))
+        i0, i1, q = int((e - 0.1) * 100), int(lim * 100), int(self.QUIET * 100)
+        runs = [(a, b) for a, b in self._runs(i0, i1 + q) if a < i1]   # a run may continue past the window
+        long_runs = [(a, b) for a, b in runs if b - a >= q]
+        if long_runs:
+            a, b = long_runs[0]
+        elif runs:
+            a, b = max(runs, key=lambda r: (r[1] - r[0], -r[0]))   # no real pause: the biggest gap there is
+        else:
+            # speech runs straight on: the softest moment after the word, never inside it
+            k = min(range(int((e + 0.05) * 100), max(i1, int((e + 0.06) * 100)) + 1), key=lambda i: self._e(i / 100))
+            return k / 100
+        run = (b - a) / 100
+        pad = min(0.15, run * 0.55) if b - a >= q else run / 2   # breathing room, but stay clear of the next sound
+        return a / 100 + max(pad, 0.0)
+
+    def clip_start(self, s, prev_e=None):
+        """Cut point before a line whose first word the transcriber starts at s: just before its first sound,
+        and never before the end of the word that came before it."""
+        lo = s - self.REACH if prev_e is None else max(s - self.REACH, min(prev_e - 0.05, s - 0.1))
+        i0, i1, q = int(lo * 100), int((s + 0.15) * 100), int(self.QUIET * 100)
+        runs = [(a, b) for a, b in self._runs(i0 - q, i1) if b > i0]
+        long_runs = [(a, b) for a, b in runs if b - a >= q]
+        if long_runs:
+            a, b = long_runs[-1]
+        elif runs:
+            a, b = max(runs, key=lambda r: (r[1] - r[0], r[1]))
+        else:
+            k = min(range(i0, max(int((s - 0.02) * 100), i0 + 1) + 1), key=lambda i: self._e(i / 100))
+            return max(k / 100, 0.0)
+        run = (b - a) / 100
+        pad = min(0.12, run * 0.55) if b - a >= q else run / 2
+        return max(b / 100 - max(pad, 0.0), 0.0)
 
 
 def plan_clips(project, audio, pause_cut=None):
