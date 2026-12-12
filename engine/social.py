@@ -907,10 +907,10 @@ def publish_direct(pid, platform, prog=lambda *a: None):
         raise ValueError(f"This post has no {PLATFORMS[platform]['label']} version.")
     if ent.get("status") == "posted":
         return post
-    if ent.get("status") == "publishing":
+    if ent.get("status") == "publishing" and time.time() - (ent.get("publishing_since") or 0) < 20 * 60:
         raise ValueError(f"This is already being posted to {PLATFORMS[platform]['label']}. Give it a minute.")
     cap = ent.get("caption", "")
-    update_post(pid, {"platforms": {platform: {"status": "publishing", "error": ""}}})
+    update_post(pid, {"platforms": {platform: {"status": "publishing", "error": "", "publishing_since": time.time()}}})
     try:
         if platform == "instagram":
             r = meta.publish_instagram(post.get("video"), cap, prog)
@@ -952,6 +952,14 @@ def start_scheduler():
         fh.close()
         return
     _SCHED["lock"] = fh
+    # a post left "publishing" means Studio closed mid-upload: free it, but make her check before re-posting
+    lst = posts()
+    for p in lst:
+        for plat, ent in p["platforms"].items():
+            if ent.get("status") == "publishing":
+                ent["status"], ent["auto"] = "draft", False
+                ent["error"] = (f"Studio closed while this was posting. Check {PLATFORMS[plat]['label']} first: if it isn't there, post again.")
+    _write("posts", lst)
 
     def loop():
         from . import meta
