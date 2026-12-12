@@ -21,10 +21,14 @@ FONT_FILES = {
     "TikTok Sans Bold": "TikTokSans-Bold.ttf", "TikTok Sans Black": "TikTokSans-Black.ttf",
     "TikTok Sans Bold Slant": "TikTokSans-BoldSlant.ttf",
     "Instrument Serif": "InstrumentSerif-Italic.ttf", "Pacifico": "Pacifico-Regular.ttf",
+    # added from Cole's Dec 12 reference videos (all OFL): formal scripts, rounded bold, bubbly
+    "Pinyon Script": "PinyonScript-Regular.ttf", "Imperial Script": "ImperialScript-Regular.ttf",
+    "Montserrat ExtraBold": "Montserrat-ExtraBold.ttf", "DynaPuff Bold": "DynaPuff-Bold.ttf",
 }
 # libass sizes text so that ascender + descender = Fontsize, so a font's letters are Fontsize / R pixels per em.
 # Measured against libass (TikTok Sans 1.37). The preview divides by the same numbers.
-FONT_R = {"Instrument Serif": 1.285, "Pacifico": 1.943, "Bebas Neue": 1.2}
+FONT_R = {"Instrument Serif": 1.285, "Pacifico": 1.943, "Bebas Neue": 1.2, "Pinyon Script": 1.553,
+          "Imperial Script": 1.383, "Montserrat ExtraBold": 1.573, "DynaPuff Bold": 1.27}
 
 
 def font_r(name):
@@ -95,6 +99,8 @@ MIX_ROLES = {  # role: (font, size in em relative to the base word)
     "script": ("Pacifico", 1.02),
 }
 MIX_SCALE = 1.18  # mixed titles read best a little bigger than a clean one
+# script word choices for mixed titles: casual (Pacifico) or formal calligraphy; size relative to the base word
+MIX_SCRIPTS = {"Pacifico": 1.02, "Pinyon Script": 1.42, "Imperial Script": 1.34}
 STOP = set("a an and the of to in on at for with my your our i me you we it is was be are so how what why "
            "this that from got get just like by or as up out off all".split())
 SERIF_FIRST = re.compile(r"^(free|budget|cheap|best|secret|never|only|hack|hacks|broke|paid|zero|first|real|"
@@ -136,12 +142,14 @@ def mixed_roles(text):
     return list(zip(words, roles))
 
 
-def mixed_layout(text, hs, max_w=W - 120):
+def mixed_layout(text, hs, max_w=W - 120, script="Pacifico"):
     """Lines of [(word, font, fs, role)], word sizes in libass Fontsize units, for a base size hs."""
     base_em = hs * MIX_SCALE / font_r("TikTok Sans Black")
     items = []
     for w, role in mixed_roles((text or "").replace("{", "(").replace("}", ")")):
         font, k = MIX_ROLES[role]
+        if role == "script" and script in MIX_SCRIPTS:
+            font, k = script, MIX_SCRIPTS[script]
         items.append((w, font, int(round(base_em * k * font_r(font))), role))
     lines, cur, cw = [], [], 0.0
     sp = measure(" ", "TikTok Sans Black", hs * MIX_SCALE)
@@ -163,7 +171,7 @@ def _line_h(line):
 
 
 def mixed_events(hook, S, hd, top):
-    lines = mixed_layout(hook["text"], S["hook_size"])
+    lines = mixed_layout(hook["text"], S["hook_size"], script=S.get("mix_script", "Pacifico"))
     ev, y, k = [], top, 0
     accent = ass_color(S.get("kicker_color", "#62E8C4"))
     white = ass_color(S.get("hook_color", "#FFFFFF"))
@@ -400,7 +408,7 @@ def fit_hook_y(hook, S, head_y):
         em = fs / font_r(BIG_FONT)
         off, cover = big[-1][1] + CAP_TOP * em, 0.45 * (BASELINE - CAP_TOP) * em
     elif look == "mixed":
-        lines = mixed_layout(hook["text"], S["hook_size"])
+        lines = mixed_layout(hook["text"], S["hook_size"], script=S.get("mix_script", "Pacifico"))
         y = kh + sum(_line_h(l) for l in lines[:-1])
         h = _line_h(lines[-1]) if lines else 80
         off, cover = y + 0.2 * h, 0.4 * h
@@ -429,7 +437,7 @@ def behind_start(hook, S):
     if look == "big":
         t = 0.22 + 0.09 * 2 + 0.35
     elif look == "mixed":
-        n = sum(len(line) for line in mixed_layout(hook["text"], S["hook_size"]))
+        n = sum(len(line) for line in mixed_layout(hook["text"], S["hook_size"], script=S.get("mix_script", "Pacifico")))
         t = (100 + 85 * max(n - 1, 0) + 140) / 1000 + 0.35
     elif look == "flap":
         lands = [tl["land"] for tl in flap_board(hook["text"], 0)[0] if tl["ch"] != " "]

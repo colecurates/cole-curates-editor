@@ -12,7 +12,7 @@ import {
   type BehindStatus, type Card, type CardAnim, type CardFrame, type CardSide, type CheckWord, type Job, type PostKit, type Preset, type Project, type Style, type TitleStyle, type Word,
 } from "@/lib/api"
 import GraphicsPicker, { cardFromPick } from "./GraphicsPicker"
-import { fitHookY } from "./Titles"
+import { fitHookY, fontR } from "./Titles"
 import { SmoothButton, VideoAmbient } from "./shims"
 import { cn } from "@/lib/utils"
 
@@ -59,6 +59,34 @@ function BehindTools({ project, update }: { project: Project; update: (p: Partia
         className="h-9 rounded-full border border-[var(--seafoam)]/60 text-sm transition hover:bg-[var(--seafoam)]/10 disabled:opacity-40">
         {b?.ready ? "Tuck the title behind my head" : b && !b.available ? "Works in the Mac app" : "Finding you in the video…"}
       </button>
+    </div>
+  )
+}
+
+// fonts from Cole's reference videos (all free, OFL). [font, letter spacing, name]
+const CAPTION_FONTS: [string, number, string][] = [
+  ["TikTok Sans SemiBold", 0, "Clean"], ["TikTok Sans Black", -3, "Tight & bold"], ["Montserrat ExtraBold", 0, "Rounded bold"],
+  ["Instrument Serif", 0, "Serif"], ["DynaPuff Bold", 0, "Bubbly"],
+]
+const TITLE_FONTS: [string, string][] = [
+  ["TikTok Sans Bold", "Clean"], ["Montserrat ExtraBold", "Rounded"], ["Instrument Serif", "Serif"],
+  ["Pinyon Script", "Script"], ["Imperial Script", "Calligraphy"], ["DynaPuff Bold", "Bubbly"],
+]
+// keep the letters about the same size when the font changes (fonts differ in how big a given size looks)
+const resize = (size: number, from: string, to: string, lo: number, hi: number) =>
+  Math.round(Math.max(lo, Math.min(hi, (size * fontR(to)) / fontR(from))))
+
+function FontGrid({ options, value, onPick, sample }: { options: { font: string; name: string; key: string; spacing?: number }[]; value: string; onPick: (k: string) => void; sample: string }) {
+  return (
+    <div className="grid grid-cols-3 gap-2">
+      {options.map((o) => (
+        <button key={o.key} onClick={() => onPick(o.key)}
+          className={cn("flex h-[60px] flex-col items-center justify-center gap-0.5 rounded-2xl border px-1 transition",
+            value === o.key ? "border-[var(--seafoam)] bg-[var(--seafoam)]/10" : "border-border hover:border-muted-foreground/50")}>
+          <span className="max-w-full truncate leading-tight" style={{ fontFamily: o.font, fontSize: 22 / fontR(o.font) * 1.37, letterSpacing: (o.spacing ?? 0) * 0.5 }}>{sample}</span>
+          <span className="text-[10px] text-muted-foreground">{o.name}</span>
+        </button>
+      ))}
     </div>
   )
 }
@@ -208,6 +236,19 @@ function LookTab({ project, update }: { project: Project; update: (p: Partial<Pr
           <div className="text-[11px] leading-relaxed text-muted-foreground">Put *stars* around words to pick the fancy ones. Without stars I pick the promise word and the place.</div>
         )}
       </Field>
+      {(project.hook.style ?? "clean") === "clean" && (
+        <Field label="Title font">
+          <FontGrid sample="Bali trip" value={(st.hook_font as string) ?? "TikTok Sans Bold"}
+            options={TITLE_FONTS.map(([font, name]) => ({ font, name, key: font }))}
+            onPick={(f) => setStyle({ hook_font: f, hook_size: resize(st.hook_size, (st.hook_font as string) ?? "TikTok Sans Bold", f, 56, 130) })} />
+        </Field>
+      )}
+      {project.hook.style === "mixed" && (
+        <Field label="Script words">
+          <Seg options={[["Pacifico", "Casual"], ["Pinyon Script", "Formal"], ["Imperial Script", "Calligraphy"]]}
+            value={(st.mix_script as string) ?? "Pacifico"} onChange={(v) => setStyle({ mix_script: v })} />
+        </Field>
+      )}
       <div className="flex items-center justify-between gap-4 rounded-2xl border border-border p-4">
         <div className="flex gap-3">
           <Layers className="mt-0.5 size-4 shrink-0 text-[var(--seafoam)]" />
@@ -252,6 +293,14 @@ function LookTab({ project, update }: { project: Project; update: (p: Partial<Pr
       </div>
       <CtaSection project={project} setStyle={setStyle} />
       <div className="h-px bg-border/60" />
+      <Field label="Caption font">
+        <FontGrid sample="obsessed" value={`${(st.caption_font as string) ?? "TikTok Sans SemiBold"}|${Number(st.caption_spacing ?? 0)}`}
+          options={CAPTION_FONTS.map(([font, spacing, name]) => ({ font, name, spacing, key: `${font}|${spacing}` }))}
+          onPick={(k) => {
+            const [f, sp] = k.split("|")
+            setStyle({ caption_font: f, caption_spacing: Number(sp), caption_size: resize(st.caption_size, (st.caption_font as string) ?? "TikTok Sans SemiBold", f, 40, 110) })
+          }} />
+      </Field>
       <Field label="Caption case">
         <div className="grid grid-cols-3 gap-1 rounded-lg bg-muted p-1 text-xs">
           {(["lower", "as_said", "upper"] as const).map((c) => (

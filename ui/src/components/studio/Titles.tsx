@@ -4,7 +4,10 @@
 import type { Project, Style } from "@/lib/api"
 
 const W = 1080
-const FONT_R: Record<string, number> = { "Instrument Serif": 1.285, Pacifico: 1.943, "Bebas Neue": 1.2 }
+const FONT_R: Record<string, number> = {
+  "Instrument Serif": 1.285, Pacifico: 1.943, "Bebas Neue": 1.2, "Pinyon Script": 1.553,
+  "Imperial Script": 1.383, "Montserrat ExtraBold": 1.573, "DynaPuff Bold": 1.27,
+}
 export const fontR = (name: string) => FONT_R[name] ?? 1.37
 /** CSS px for a libass Fontsize in a preview scaled by k */
 export const fpx = (font: string, size: number, k: number) => (size / fontR(font)) * k
@@ -42,6 +45,7 @@ function wrapLines(text: string, font: string, fs: number, maxW = W - 140) {
 type Role = "base" | "serif" | "script"
 const MIX: Record<Role, [string, number]> = { base: ["TikTok Sans Black", 1.0], serif: ["Instrument Serif", 1.3], script: ["Pacifico", 1.02] }
 const MIX_SCALE = 1.18
+const MIX_SCRIPTS: Record<string, number> = { Pacifico: 1.02, "Pinyon Script": 1.42, "Imperial Script": 1.34 }
 const STOP = new Set("a an and the of to in on at for with my your our i me you we it is was be are so how what why this that from got get just like by or as up out off all".split(" "))
 const SERIF_FIRST = /^(free|budget|cheap|best|secret|never|only|hack|hacks|broke|paid|zero|first|real|\$?\d[\d,.]*k?%?|\$\S+)$/i
 
@@ -74,10 +78,11 @@ export function mixedRoles(text: string): [string, Role][] {
 }
 
 interface MixWord { w: string; font: string; fs: number; role: Role }
-function mixedLayout(text: string, hs: number, maxW = W - 120): MixWord[][] {
+function mixedLayout(text: string, hs: number, script = "Pacifico", maxW = W - 120): MixWord[][] {
   const baseEm = (hs * MIX_SCALE) / fontR("TikTok Sans Black")
   const items: MixWord[] = mixedRoles(text).map(([w, role]) => {
-    const [font, k] = MIX[role]
+    let [font, k] = MIX[role]
+    if (role === "script" && MIX_SCRIPTS[script]) { font = script; k = MIX_SCRIPTS[script] }
     return { w, font, fs: Math.round(baseEm * k * fontR(font)), role }
   })
   const lines: MixWord[][] = []
@@ -219,7 +224,7 @@ export function fitHookY(hook: Project["hook"], st: Style, headY: number): numbe
     off = L.big[L.big.length - 1][1] + CAP_TOP * em
     cover = 0.45 * (BASELINE - CAP_TOP) * em
   } else if (look === "mixed") {
-    const lines = mixedLayout(hook.text, st.hook_size)
+    const lines = mixedLayout(hook.text, st.hook_size, (st.mix_script as string) ?? "Pacifico")
     let y = kh
     lines.slice(0, -1).forEach((l) => { y += lineH(l) })
     const h = lineH(lines[lines.length - 1] ?? [])
@@ -249,7 +254,7 @@ export function behindStart(hook: Project["hook"], st: Style): number {
   if (look === "big") {
     t = 0.22 + 0.09 * 2 + 0.35
   } else if (look === "mixed") {
-    const n = mixedLayout(hook.text, st.hook_size).reduce((a, l) => a + l.length, 0)
+    const n = mixedLayout(hook.text, st.hook_size, (st.mix_script as string) ?? "Pacifico").reduce((a, l) => a + l.length, 0)
     t = (100 + 85 * Math.max(n - 1, 0) + 140) / 1000 + 0.35
   } else if (look === "flap") {
     const lands = flapBoard(hook.text, 0).filter((tl) => tl.ch !== " ").map((tl) => tl.land)
@@ -321,7 +326,7 @@ export default function TitleOverlay({ hook, st, t, k, part = "all" }: { hook: P
       {back && look === "mixed" && (() => {
         let y = top, n = 0
         const sc = 0.92 + 0.08 * Math.min(1, t / 0.26)
-        return mixedLayout(hook.text, st.hook_size).map((line, li) => {
+        return mixedLayout(hook.text, st.hook_size, (st.mix_script as string) ?? "Pacifico").map((line, li) => {
           const el = (
             <div key={li} className="absolute inset-x-0 flex items-baseline justify-center whitespace-nowrap" style={{ top: y * k, transform: `scale(${sc})`, gap: `0 ${0.28 * (st.hook_size * MIX_SCALE / 1.37) * k}px` }}>
               {line.map((x, wi) => {
