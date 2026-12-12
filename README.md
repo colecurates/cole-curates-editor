@@ -16,7 +16,7 @@ Everything runs on your Mac: videos never leave your computer. The optional AI f
 6. **Words**: fix mishearings ("chat you pt" → "ChatGPT").
 7. **Export** a 1080x1920 MP4 to `~/Movies/Cole Curates Studio/exports`, with edit notes saved next to it.
 
-### Fixed in v0.6.2
+### Fixed in v0.6.2 and v0.6.3
 
 - Exports work on newer ffmpeg (8.x and 9.x, e.g. Homebrew `ffmpeg-full` 9.1), which dropped `-filter_complex_script`
   and refuses a size change going into a fade (pop-in graphics and end buttons).

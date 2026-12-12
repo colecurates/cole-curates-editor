@@ -203,13 +203,15 @@ def render(project, project_dir, out_path, on_progress=None, music=None, music_d
         n = max(1, round((c["src_end"] - c["src_start"]) * FPS))
         dv = n / FPS
         ns = n * 48000 // FPS
+        # start_time=0: otherwise fps sometimes starts on the second frame slot, making that piece one frame
+        # too long and pushing the picture behind the sound after it (seen on the Mac, 4 of 12 cuts).
         # PCM audio in the pieces: AAC pieces each carry encoder delay, which nibbles the first and last
         # syllable at every join. Tiny fades sit in the silence padding, so no word is touched.
         fn = work / f"seg{i:03d}.mov"
         af = (f"aresample=48000,apad,atrim=end_sample={ns},"
               f"afade=t=in:d=0.012,afade=t=out:st={max(dv - 0.025, 0):.3f}:d=0.025")
         subprocess.run([ffmpeg_bin(), "-v", "error", "-y", "-ss", f"{c['src_start']:.3f}", "-t", f"{dv + 0.25:.3f}",
-                        "-i", str(src), "-vf", f"fps={FPS},setsar=1", "-frames:v", str(n), "-af", af] +
+                        "-i", str(src), "-vf", f"fps={FPS}:start_time=0,setsar=1", "-frames:v", str(n), "-af", af] +
                        video_encoder_args("proxy") +
                        ["-pix_fmt", "yuv420p", "-c:a", "pcm_s16le", "-ar", "48000", "-ac", "2", str(fn)], check=True)
         dur = dv
