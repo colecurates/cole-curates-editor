@@ -156,6 +156,7 @@ export default function Preview({ project, words }: { project: Project; words: W
   const behindOn = !!project.hook.behind && !!project.hook.text
   const [behind, setBehind] = useState<BehindStatus | null>(null)
   const [prep, setPrep] = useState<number | null>(null)
+  const [maskTick, setMaskTick] = useState(0)
   const masks = useRef<HTMLImageElement[]>([])
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const preparing = useRef(false)
@@ -167,7 +168,15 @@ export default function Preview({ project, words }: { project: Project; words: W
       if (!alive || !b) return
       setBehind(b)
       if (b.ready && b.key && b.frames) {
-        masks.current = Array.from({ length: b.frames }, (_, i) => { const im = new Image(); im.src = api.maskUrl(project.id, b.key!, i + 1, b.v); return im })
+        let got = 0
+        setMaskTick(0)
+        masks.current = Array.from({ length: b.frames }, (_, i) => {
+          const im = new Image()
+          // redraw when masks arrive: while paused nothing else re-renders, so the cut-out would stay empty
+          im.onload = () => { got++; if (alive && (i === 0 || got === b.frames || got % 15 === 0)) setMaskTick((n) => n + 1) }
+          im.src = api.maskUrl(project.id, b.key!, i + 1, b.v)
+          return im
+        })
       } else if (b.available && !preparing.current && tries > 0) {
         preparing.current = true
         const j = await api.prepareBehind(project.id).catch(() => null)
@@ -182,7 +191,7 @@ export default function Preview({ project, words }: { project: Project; words: W
   }, [behindOn, project.id, project.hook.dur, clips]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     const cv = canvasRef.current, v = vids[actRef.current].current
-    if (!cv || !v || !behind?.ready || !masks.current.length || !showHook) return
+    if (!cv || !v || !behind?.ready || !masks.current.length || !showHook || v.readyState < 2) return
     const dpr = window.devicePixelRatio || 1
     const w = Math.round(PW * dpr), h = Math.round(PW * 16 / 9 * dpr)
     if (cv.width !== w) { cv.width = w; cv.height = h }
@@ -201,7 +210,14 @@ export default function Preview({ project, words }: { project: Project; words: W
   })
 
   // the title drawn in two parts (under / over Cole) once her cut-outs are ready
-  const layered = behindOn && !!behind?.ready
+  // also redraw once a paused video has its frame ready (first load, or after a seek)
+  useEffect(() => {
+    const els = [vidA.current, vidB.current].filter(Boolean) as HTMLVideoElement[]
+    const bump = () => setMaskTick((n) => (n > 0 ? n + 1 : n))
+    els.forEach((el) => { el.addEventListener("loadeddata", bump); el.addEventListener("seeked", bump) })
+    return () => els.forEach((el) => { el.removeEventListener("loadeddata", bump); el.removeEventListener("seeked", bump) })
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  const layered = behindOn && !!behind?.ready && maskTick > 0 && !!masks.current[0]?.complete
   // paused at the very start: show the finished title instead of an empty frame
   const titleT = !playing && outT === 0 ? Math.min(project.hook.dur - 0.3, 2.4) : outT
 

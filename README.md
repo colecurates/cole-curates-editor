@@ -16,7 +16,7 @@ Everything runs on your Mac: videos never leave your computer. The optional AI f
 6. **Words**: fix mishearings ("chat you pt" → "ChatGPT").
 7. **Export** a 1080x1920 MP4 to `~/Movies/Cole Curates Studio/exports`, with edit notes saved next to it.
 
-### New in v0.6.4
+### New in v0.6.4 and v0.6.5
 
 - **Title behind me reads as behind you**: you're in front of the words from the first frame (or pick "after the
   title lands"), and once your Mac has found you, the title is tucked behind the top of your head automatically
