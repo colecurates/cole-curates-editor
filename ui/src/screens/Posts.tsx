@@ -1,11 +1,11 @@
 import { useEffect, useState } from "react"
-import { Copy, Check, ExternalLink, Sparkles, Trash2, Plus, Link2, BarChart3, Info, X, Film } from "lucide-react"
+import { Copy, Check, ExternalLink, Sparkles, Trash2, Plus, Link2, BarChart3, Info, X, Film, Rocket } from "lucide-react"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 import { Button } from "@/components/ui/button"
 import { api, pollJob, type Project } from "@/lib/api"
-import { social, PLATS, PLAT_LABEL, PLAT_COLOR, k, when, toLocalInput, fromLocalInput, copyText,
-  type Post, type Plat, type PlatPost, type PlatformInfo } from "@/lib/social"
+import { social, DIRECT, PLATS, PLAT_LABEL, PLAT_COLOR, k, when, toLocalInput, fromLocalInput, copyText,
+  type Post, type Plat, type PlatPost, type PlatformInfo, type MetaStatus } from "@/lib/social"
 import { SiriOrb, SmoothButton, ORB_COLORS } from "@/components/studio/shims"
 import { StatsDialog } from "@/screens/Today"
 import { cn } from "@/lib/utils"
@@ -146,6 +146,14 @@ function PostView({ post, info, onChange, onDelete }: { post: Post; info: Record
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
   const [statsFor, setStatsFor] = useState<Plat | null>(null)
+  const [meta, setMeta] = useState<MetaStatus | null>(null)
+  useEffect(() => { social.meta().then(setMeta).catch(() => {}) }, [])
+  const canDirect = (pl: Plat) => !!meta?.connected && DIRECT.includes(pl) && (pl !== "instagram" || !!meta.ig_id)
+  const publish = async (pl: Plat) => {
+    setErr(null); setPlat(pl, { status: "publishing", error: "" })
+    try { const job = await social.publish(p.id, pl); const n = (await pollJob(job.id, () => {})).result as unknown as Post; setP(n); onChange(n) }
+    catch (e) { const l = await social.posts(); const n = l.find((x) => x.id === p.id); if (n) { setP(n); onChange(n) }; setErr((e as Error).message) }
+  }
   const save = async (patch: Parameters<typeof social.updatePost>[1]) => {
     try { const n = await social.updatePost(p.id, patch); setP(n); onChange(n) } catch (e) { setErr((e as Error).message) }
   }
@@ -184,7 +192,8 @@ function PostView({ post, info, onChange, onDelete }: { post: Post; info: Record
             onEdit={(v) => setPlat(pl, v)} onSave={(v) => save({ platforms: { [pl]: v } })}
             onRemove={() => save({ platforms: { [pl]: null } })}
             stats={p.stats[pl]} onStats={() => setStatsFor(pl)}
-            onHandoff={() => social.handoff(p.id, pl)} />
+            onHandoff={() => social.handoff(p.id, pl)}
+            direct={canDirect(pl)} hasWhen={!!p.when} onPublish={() => publish(pl)} />
         ))}
         {off.length > 0 && (
           <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">Add:
@@ -198,9 +207,10 @@ function PostView({ post, info, onChange, onDelete }: { post: Post; info: Record
   )
 }
 
-function PlatformCard({ pl, v, upload, onEdit, onSave, onRemove, onHandoff, stats, onStats }: {
+function PlatformCard({ pl, v, upload, onEdit, onSave, onRemove, onHandoff, stats, onStats, direct, hasWhen, onPublish }: {
   pl: Plat; v: PlatPost; upload?: string; onEdit: (v: Partial<PlatPost>) => void; onSave: (v: Partial<PlatPost>) => void
   onRemove: () => void; onHandoff: () => Promise<unknown>; stats?: { views?: number; likes?: number; saves?: number }; onStats: () => void
+  direct: boolean; hasWhen: boolean; onPublish: () => void
 }) {
   const [copied, setCopied] = useState<string | null>(null)
   const [opened, setOpened] = useState(false)
@@ -226,9 +236,21 @@ function PlatformCard({ pl, v, upload, onEdit, onSave, onRemove, onHandoff, stat
       )}
       <Textarea rows={pl === "pinterest" ? 4 : 5} value={v.caption} onChange={(e) => onEdit({ caption: e.target.value })} onBlur={() => onSave({ caption: v.caption })} />
       <div className={cn("mt-1 text-right text-[10px]", over ? "text-[var(--coral)]" : "text-muted-foreground")}>{v.caption.length}/{LIMIT[pl]}</div>
-      {!posted && (
+      {v.error && <div className="mt-2 rounded-lg bg-[var(--coral)]/10 px-3 py-2 text-xs text-[var(--coral)]">Last try failed: {v.error}</div>}
+      {v.status === "publishing" && <div className="mt-2 text-xs text-[var(--seafoam)]">Posting from Studio… this can take a couple of minutes while {PLAT_LABEL[pl]} processes the video.</div>}
+      {!posted && direct && v.status !== "publishing" && (
+        <div className="mt-2 flex flex-wrap items-center gap-3">
+          <Button size="sm" onClick={onPublish}><Rocket /> Post to {PLAT_LABEL[pl]} now</Button>
+          <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
+            <input type="checkbox" className="size-3.5 accent-[var(--seafoam)]" checked={!!v.auto} onChange={(e) => onSave({ auto: e.target.checked, error: "" })} />
+            Post automatically at the scheduled time{hasWhen ? "" : " (set a post time first)"}
+          </label>
+        </div>
+      )}
+      {v.auto && !posted && <p className="mt-1 text-[11px] text-muted-foreground">Studio has to be open at that time (it can sit in the background).</p>}
+      {!posted && v.status !== "publishing" && (
         <div className="mt-2 flex flex-wrap items-center gap-2">
-          <Button size="sm" onClick={async () => { await copyText(v.caption); setCopied("cap"); await onHandoff(); setOpened(true) }}>
+          <Button size="sm" variant={direct ? "ghost" : "default"} onClick={async () => { await copyText(v.caption); setCopied("cap"); await onHandoff(); setOpened(true) }}>
             {copied === "cap" ? <Check /> : <ExternalLink />} Copy caption & open {PLAT_LABEL[pl]}
           </Button>
           {upload && <a href={upload} target="_blank" rel="noreferrer" className="text-[11px] text-muted-foreground underline-offset-2 hover:underline">upload page</a>}

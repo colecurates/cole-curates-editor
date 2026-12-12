@@ -367,7 +367,7 @@ def update_post(pid, patch):
         cur.update(v)
         if v.get("status") == "posted" and not cur.get("posted_at"):
             cur["posted_at"] = time.time()
-        if v.get("status") in ("draft", "scheduled"):
+        if v.get("status") in ("draft", "scheduled", "publishing"):
             cur["posted_at"] = None
     if all(p.get("status") == "posted" for p in post["platforms"].values()) and post.get("idea_id"):
         try:
@@ -856,3 +856,103 @@ def pitch_email(api_key, brand_name, about_brand, idea=""):
             f"I'd love to put together a short video series for you. Could I send over my media kit and rates, or grab 15 minutes this week?\n\n"
             f"Cole\n{prof.get('website', '')}")
     return {"subject": f"Cole Curates x {brand_name}", "body": body, "source": "template"}
+
+
+# ---------------------------------------------------------------- live sync + auto posting (Meta today)
+def _iso(ts):
+    if not ts:
+        return None
+    try:
+        return datetime.strptime(ts.replace("Z", "+0000")[:24], "%Y-%m-%dT%H:%M:%S%z").timestamp()
+    except ValueError:
+        return _date(ts)
+
+
+def merge_synced(platform, rows):
+    """rows: [{media_id, url, caption, timestamp, stats}] from a platform API. Match Studio posts by media id or link."""
+    lst = posts()
+    added = updated = 0
+    for row in rows:
+        stats = {**row["stats"], "logged_at": time.time(), "source": "api"}
+        post = next((p for p in lst if (p["platforms"].get(platform) or {}).get("media_id") == row["media_id"]), None) or \
+            next((p for p in lst if row["url"] and (p["platforms"].get(platform) or {}).get("url") == row["url"]), None)
+        if post:
+            post.setdefault("stats", {})[platform] = stats
+            ent = post["platforms"][platform]
+            ent["media_id"], ent["status"] = row["media_id"], "posted"
+            ent["url"] = ent.get("url") or row["url"]
+            updated += 1
+            continue
+        when = _iso(row.get("timestamp"))
+        title = re.sub(r"\s+", " ", row["caption"].split("\n")[0]).strip()[:120] or f"{PLATFORMS[platform]['label']} post"
+        lst.append({"id": _id(), "title": title, "source": "import", "video": "", "cover": None, "pillar": guess_pillar(row["caption"]),
+                    "hook": title, "when": None, "when_posted": when, "created": time.time(), "duration": None,
+                    "platforms": {platform: {"caption": row["caption"], "status": "posted", "url": row["url"], "posted_at": when,
+                                             "media_id": row["media_id"]}},
+                    "stats": {platform: stats}})
+        added += 1
+    _write("posts", lst)
+    return {"added": added, "updated": updated}
+
+
+DIRECT = ("instagram", "facebook")
+
+
+def publish_direct(pid, platform, prog=lambda *a: None):
+    from . import meta
+    post = get_post(pid)
+    ent = post["platforms"].get(platform)
+    if not ent:
+        raise ValueError(f"This post has no {PLATFORMS[platform]['label']} version.")
+    if ent.get("status") == "posted":
+        return post
+    cap = ent.get("caption", "")
+    update_post(pid, {"platforms": {platform: {"status": "publishing", "error": ""}}})
+    try:
+        if platform == "instagram":
+            r = meta.publish_instagram(post.get("video"), cap, prog)
+        elif platform == "facebook":
+            r = meta.publish_facebook(post.get("video"), cap, None, prog)
+        else:
+            raise ValueError(f"{PLATFORMS[platform]['label']} can't post from Studio yet.")
+    except Exception as e:
+        update_post(pid, {"platforms": {platform: {"status": "draft", "error": str(e)}}})
+        raise
+    return update_post(pid, {"platforms": {platform: {"status": "posted", "url": r.get("url", ""), "media_id": r.get("media_id"), "error": ""}}})
+
+
+_SCHED = {"started": False}
+
+
+def start_scheduler():
+    """While Studio is open: post anything due that's set to auto-post, and sync numbers every 6 hours."""
+    import threading
+    if _SCHED["started"]:
+        return
+    _SCHED["started"] = True
+
+    def loop():
+        from . import meta
+        while True:
+            try:
+                now = time.time()
+                for p in posts():
+                    if not p.get("when") or p["when"] > now or p.get("source") == "import":
+                        continue
+                    for plat, ent in p["platforms"].items():
+                        if plat in DIRECT and ent.get("auto") and ent.get("status") in ("draft", "scheduled") and not ent.get("error"):
+                            try:
+                                publish_direct(p["id"], plat)
+                            except Exception:
+                                pass   # the error is saved on the post and shown in Studio
+                st = meta.status()
+                if st["connected"] and now - (st.get("last_sync") or 0) > 6 * 3600:
+                    try:
+                        meta.sync()
+                    except Exception:
+                        pass
+            except Exception:
+                pass
+            time.sleep(60)
+
+    threading.Thread(target=loop, daemon=True).start()

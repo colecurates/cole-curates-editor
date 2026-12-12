@@ -716,5 +716,54 @@ def social_pitch(body: dict):
     return {"pitch": S.pitch_email(None, brand_name, about, idea)}
 
 
+# ---------------------------------------------------------------- connected accounts (Meta: Instagram + Facebook)
+from engine import meta as M
+
+
+@app.on_event("startup")
+def _social_scheduler():
+    S.start_scheduler()
+
+
+def _meta(fn, *a, **kw):
+    try:
+        return fn(*a, **kw)
+    except M.MetaError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.get("/api/connect/meta")
+def meta_status():
+    return M.status()
+
+
+@app.post("/api/connect/meta")
+def meta_connect(body: dict):
+    return _meta(M.connect, body.get("app_id"), body.get("app_secret"), body.get("token"), body.get("page_id"))
+
+
+@app.delete("/api/connect/meta")
+def meta_disconnect():
+    return M.disconnect()
+
+
+@app.post("/api/connect/meta/sync")
+def meta_sync():
+    _meta(M._need, "fb")
+    return P._job("sync", None, lambda prog: M.sync(prog))
+
+
+@app.post("/api/social/posts/{pid}/publish")
+def social_publish(pid: str, body: dict):
+    post = _post(pid)
+    plat = body.get("platform")
+    if plat not in S.DIRECT:
+        raise HTTPException(400, "That platform can't post from Studio yet.")
+    if plat not in post["platforms"]:
+        raise HTTPException(400, "This post has no version for that platform.")
+    _meta(M._need, "ig" if plat == "instagram" else "fb")
+    return P._job("publish", None, lambda prog: S.publish_direct(pid, plat, prog))
+
+
 if UI_DIST.exists():
     app.mount("/", StaticFiles(directory=UI_DIST, html=True), name="ui")

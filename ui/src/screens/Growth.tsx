@@ -1,10 +1,10 @@
 import { useEffect, useState } from "react"
-import { Upload, Sparkles, FileText, Copy, Check, Plus, Trash2, Mail } from "lucide-react"
+import { Upload, Sparkles, FileText, Copy, Check, Plus, Trash2, Mail, Link2, RefreshCw, ExternalLink } from "lucide-react"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 import { Button } from "@/components/ui/button"
 import { pickFile, pollJob } from "@/lib/api"
-import { social, PLATS, PLAT_LABEL, PLAT_COLOR, k, pct, copyText, type Insights, type Profile, type Plat, type Pitch, type Coach } from "@/lib/social"
+import { social, PLATS, PLAT_LABEL, PLAT_COLOR, k, pct, copyText, type Insights, type Profile, type Plat, type Pitch, type Coach, type MetaStatus } from "@/lib/social"
 import { SiriOrb, SmoothButton, ORB_COLORS } from "@/components/studio/shims"
 import { cn } from "@/lib/utils"
 
@@ -135,7 +135,8 @@ function Numbers({ profile }: { profile: Profile | null }) {
           <p className="mt-3 text-xs text-muted-foreground">{HOWTO[plat]}</p>
           <Button className="mt-3" onClick={importFile}><Upload /> Import {PLAT_LABEL[plat]} CSV</Button>
           {msg && <div className="mt-2 text-sm">{msg}</div>}
-          <p className="mt-3 text-[11px] text-muted-foreground">Or log numbers per post from the Post page. Live syncing needs each platform's developer approval; Instagram and Facebook are the first ones worth applying for.</p>
+          <SyncMeta onDone={load} />
+          <p className="mt-3 text-[11px] text-muted-foreground">Or log numbers per post from the Post page. Instagram and Facebook sync live once connected (My accounts); the others need their developer approval first.</p>
         </Card>
       </div>
 
@@ -289,6 +290,7 @@ function Setup({ profile, save }: { profile: Profile; save: (p: Partial<Profile>
   }
   return (
     <div className="grid gap-5 lg:grid-cols-[1.3fr_1fr]">
+      <div className="lg:col-span-2"><ConnectMeta onSynced={async () => setP(await social.profile())} /></div>
       <Card title="Accounts and followers">
         <p className="mb-3 text-xs text-muted-foreground">Update follower counts once a week (your Today list reminds you). That's your growth line and your media kit numbers.</p>
         <div className="space-y-2">
@@ -312,5 +314,97 @@ function Setup({ profile, save }: { profile: Profile; save: (p: Partial<Profile>
       </Card>
       <div className="lg:col-span-2"><Button onClick={commit}>{saved ? <Check /> : null} {saved ? "Saved" : "Save"}</Button></div>
     </div>
+  )
+}
+
+
+function SyncMeta({ onDone }: { onDone: () => void }) {
+  const [st, setSt] = useState<MetaStatus | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [msg, setMsg] = useState<string | null>(null)
+  useEffect(() => { social.meta().then(setSt).catch(() => {}) }, [])
+  if (!st?.connected) return null
+  return (
+    <div className="mt-3 rounded-xl border border-[var(--seafoam)]/30 p-3 text-sm">
+      <div className="flex items-center gap-2">
+        <Link2 className="size-4 text-[var(--seafoam)]" /> Instagram {st.ig_username ? `@${st.ig_username}` : ""} and Facebook are connected.
+        <Button size="sm" variant="ghost" className="ml-auto" disabled={busy} onClick={async () => {
+          setBusy(true); setMsg(null)
+          try { const j = await social.syncMeta(); const r = (await pollJob(j.id, () => {})).result as { instagram: number; added: number; updated: number }
+            setMsg(`Synced ${r.instagram} Instagram posts (${r.added} new, ${r.updated} updated).`); onDone() }
+          catch (e) { setMsg((e as Error).message) }
+          setBusy(false)
+        }}><RefreshCw className={cn(busy && "animate-spin")} /> {busy ? "Syncing…" : "Sync now"}</Button>
+      </div>
+      <div className="mt-1 text-[11px] text-muted-foreground">{st.last_sync ? `Last synced ${new Date(st.last_sync * 1000).toLocaleString()}. ` : ""}Studio also syncs on its own every 6 hours while it's open.</div>
+      {msg && <div className="mt-1 text-xs">{msg}</div>}
+    </div>
+  )
+}
+
+function ConnectMeta({ onSynced }: { onSynced: () => void }) {
+  const [st, setSt] = useState<MetaStatus | null>(null)
+  const [appId, setAppId] = useState("")
+  const [secret, setSecret] = useState("")
+  const [token, setToken] = useState("")
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState<string | null>(null)
+  const [copied, setCopied] = useState(false)
+  useEffect(() => { social.meta().then((s) => { setSt(s); setAppId(s.app_id) }).catch(() => {}) }, [])
+  const connect = async (page_id?: string) => {
+    setBusy(true); setErr(null)
+    try {
+      const s = await social.connectMeta(appId, secret, token, page_id); setSt(s); setToken(""); setSecret("")
+      if (s.warning) setErr(s.warning)
+      const j = await social.syncMeta(); await pollJob(j.id, () => {}); onSynced()
+    } catch (e) { setErr((e as Error).message) }
+    setBusy(false)
+  }
+  if (st?.connected) return (
+    <Card title="Instagram & Facebook">
+      <div className="flex flex-wrap items-center gap-3 text-sm">
+        <span className="rounded-full bg-[var(--seafoam)]/15 px-3 py-1 text-[var(--seafoam)]">Connected</span>
+        <span>Facebook Page: <b>{st.page_name}</b></span>
+        <span>Instagram: <b>{st.ig_username ? `@${st.ig_username}` : "not linked to this Page"}</b></span>
+        {(st.pages?.length ?? 0) > 1 && (
+          <select className="h-8 rounded-md border border-input bg-transparent px-2 text-xs" value={st.page_id}
+            onChange={() => setErr("To switch Pages, make a fresh token in the Explorer and connect again.")}>
+            {st.pages!.map((p) => <option key={p.id} value={p.id}>{p.name}{p.ig ? ` (@${p.ig})` : ""}</option>)}
+          </select>
+        )}
+        <Button size="sm" variant="ghost" className="ml-auto text-muted-foreground" onClick={async () => setSt(await social.disconnectMeta())}>Disconnect</Button>
+      </div>
+      <p className="mt-2 text-xs text-muted-foreground">On the Post page, Instagram and Facebook now have a "Post from Studio" button and an auto-post option. Numbers and follower counts sync every 6 hours while Studio is open.</p>
+      {err && <div className="mt-2 text-sm text-[var(--coral)]">{err}</div>}
+    </Card>
+  )
+  return (
+    <Card title="Connect Instagram & Facebook">
+      <div className="grid gap-5 lg:grid-cols-2">
+        <ol className="list-decimal space-y-2 pl-5 text-sm text-muted-foreground">
+          <li>In your Meta app, open <b className="text-foreground">App settings → Basic</b>. Copy the App ID and App Secret into the boxes here.</li>
+          <li>Open the <a className="text-[var(--seafoam)] underline-offset-2 hover:underline" href="https://developers.facebook.com/tools/explorer/" target="_blank" rel="noreferrer">Graph API Explorer <ExternalLink className="inline size-3" /></a>. On the right, set <b className="text-foreground">Meta App</b> to Cole Curates Studio and <b className="text-foreground">User or Page</b> to "Get User Access Token".</li>
+          <li>Under <b className="text-foreground">Permissions</b>, add every one of these:
+            <div className="mt-1 flex flex-wrap items-center gap-1">
+              {st?.scopes.map((x) => <code key={x} className="rounded bg-muted px-1.5 py-0.5 text-[11px] text-foreground">{x}</code>)}
+              <button className="text-[11px] text-[var(--seafoam)]" onClick={async () => { await copyText(st?.scopes.join(",") ?? ""); setCopied(true); setTimeout(() => setCopied(false), 1500) }}>{copied ? "copied" : "copy list"}</button>
+            </div>
+          </li>
+          <li>Click <b className="text-foreground">Generate Access Token</b>. When Facebook asks, choose your Page and your Instagram account and allow everything.</li>
+          <li>Copy the long token from the Access Token box, paste it here and hit Connect. It's swapped for a long-lasting one right away.</li>
+        </ol>
+        <div className="space-y-2">
+          <Input value={appId} onChange={(e) => setAppId(e.target.value)} placeholder="App ID" />
+          <Input type="password" value={secret} onChange={(e) => setSecret(e.target.value)} placeholder={st?.has_secret ? "App Secret (saved)" : "App Secret"} />
+          <Textarea rows={3} value={token} onChange={(e) => setToken(e.target.value)} placeholder="Access token from the Graph API Explorer" />
+          <div className="flex items-center gap-3">
+            {busy && <SiriOrb size="32px" state="thinking" colors={ORB_COLORS} />}
+            <SmoothButton loading={busy} disabled={!appId || (!secret && !st?.has_secret) || !token} onClick={() => connect()}><Link2 /> {busy ? "Connecting…" : "Connect"}</SmoothButton>
+          </div>
+          <p className="text-[11px] text-muted-foreground">These stay on this Mac in Studio's settings file, readable only by you. Never paste the secret or token into a chat.</p>
+          {err && <div className="text-sm text-[var(--coral)]">{err}</div>}
+        </div>
+      </div>
+    </Card>
   )
 }

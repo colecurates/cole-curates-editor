@@ -28,7 +28,7 @@ export interface Idea {
   id: string; title: string; hook: string; pillar: string; notes: string; stage: Stage; why?: string
   source: string; created: number; project_id?: string
 }
-export interface PlatPost { caption: string; title?: string; link?: string; status: "draft" | "scheduled" | "posted"; url: string; posted_at: number | null }
+export interface PlatPost { caption: string; title?: string; link?: string; status: "draft" | "scheduled" | "posted" | "publishing"; url: string; posted_at: number | null; auto?: boolean; error?: string; media_id?: string }
 export interface Stats { views?: number; likes?: number; comments?: number; shares?: number; saves?: number; follows?: number; watch_pct?: number; logged_at?: number }
 export interface Post {
   id: string; title: string; project_id?: string | null; idea_id?: string | null; video: string; cover?: string | null
@@ -51,6 +51,11 @@ export interface Insights {
   weekdays: { day: string; posts: number; median_views: number }[]
   followers: { platform: Plat; points: { date: string; n: number }[]; now: number; change_30d: number }[]
 }
+export interface MetaStatus {
+  connected: boolean; app_id: string; has_secret: boolean; page_name?: string; page_id?: string; ig_username?: string | null; ig_id?: string | null
+  pages?: { id: string; name: string; ig?: string | null }[]; user_expires?: number; last_sync?: number; scopes: string[]; warning?: string
+}
+export const DIRECT: Plat[] = ["instagram", "facebook"]
 export interface PlatformInfo { label: string; upload: string; api: string }
 
 async function j<T>(r: Promise<Response>): Promise<T> {
@@ -87,6 +92,12 @@ export const social = {
   logStats: (id: string, platform: Plat, stats: Stats) => j<Post>(fetch(`/api/social/posts/${id}/stats`, send("PUT", { platform, ...stats }))),
   importCsv: (file: File, platform: Plat) =>
     j<{ added: number; updated: number; columns: Record<string, string> }>(fetch(`/api/social/import?platform=${platform}`, { method: "PUT", body: file })),
+  meta: () => j<MetaStatus>(fetch("/api/connect/meta")),
+  connectMeta: (app_id: string, app_secret: string, token: string, page_id?: string) =>
+    j<MetaStatus>(fetch("/api/connect/meta", send("POST", { app_id, app_secret, token, page_id }))),
+  disconnectMeta: () => j<MetaStatus>(fetch("/api/connect/meta", { method: "DELETE" })),
+  syncMeta: () => j<Job>(fetch("/api/connect/meta/sync", send("POST", {}))),
+  publish: (id: string, platform: Plat) => j<Job>(fetch(`/api/social/posts/${id}/publish`, send("POST", { platform }))),
   insights: () => j<Insights>(fetch("/api/social/insights")),
   coach: () => j<Job>(fetch("/api/social/coach", send("POST", {}))),
   mediaKit: () => j<{ path: string }>(fetch("/api/social/mediakit", send("POST", {}))),
