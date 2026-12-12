@@ -150,8 +150,9 @@ def overlay_filters(idx, cur, out, card, w, h, st, en):
                                  f"rotate='0.05*sin(2*PI*(t-{st:.2f})/2.8)':c=none,")
         bob = "+4*sin(t*1.8)" if still else f"+9*sin(2*PI*(t-{st:.2f})/2.2)"
         return [
-            f"[{idx}:v]format=rgba,{sway}scale=w='max(2,trunc(iw*{sc}))':h=-1:eval=frame,"
-            f"fade=t=out:st={max(en - 0.2, st):.2f}:d=0.2:alpha=1[c{idx}]",
+            # the fade must come before scale(eval=frame): newer ffmpeg refuses a size change going into fade
+            f"[{idx}:v]format=rgba,fade=t=out:st={max(en - 0.2, st):.2f}:d=0.2:alpha=1,"
+            f"{sway}scale=w='max(2,trunc(iw*{sc}))':h=-1:eval=frame[c{idx}]",
             f"[{cur}][c{idx}]overlay=x='{cx:.0f}-overlay_w/2':y='{cy:.0f}-overlay_h/2{bob}':"
             f"enable='between(t,{st:.2f},{en:.2f})'[{out}]",
         ]

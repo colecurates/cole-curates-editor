@@ -87,21 +87,32 @@ def comment_bubble(text, dst):
     return img.size
 
 
+def positions(style):
+    """(follow y, comment y): the buttons go below the caption line, or above it when captions sit low,
+    so a caption word never lands on a button. Mirrored in ui Preview.tsx ctaYs()."""
+    cy = float(style.get("caption_y", 1010))
+    if cy <= 1150:
+        fy = max(FOLLOW_Y, cy + 200)
+        return int(fy), int(fy + 160)
+    return int(cy - 360), int(cy - 200)
+
+
 def items(style, total, work):
     """[(png, w, h, card-like dict, start, end)] for the render, empty when switched off."""
     s = {**CTA_DEFAULTS, **{k: v for k, v in style.items() if k.startswith("cta_")}}
     if not s.get("cta_on") or total < 6:
         return []
     out = []
+    fy, cy = positions(style)
     dur = float(s.get("cta_dur") or 3.4)
     en = total - 0.12
     if (s.get("cta_follow") or "").strip():
         png = work / "cta_follow.png"
         w, h = follow_pill(s["cta_follow"].strip(), png)
-        out.append((png, w, h, {"frame": "cutout", "anim": "pop", "side": "center", "y": FOLLOW_Y}, en - dur, en))
+        out.append((png, w, h, {"frame": "cutout", "anim": "pop", "side": "center", "y": fy}, en - dur, en))
     if (s.get("cta_comment") or "").strip():
         png = work / "cta_comment.png"
         w, h = comment_bubble(s["cta_comment"].strip(), png)
-        out.append((png, w, h, {"frame": "cutout", "anim": "pop", "side": "center", "y": COMMENT_Y},
+        out.append((png, w, h, {"frame": "cutout", "anim": "pop", "side": "center", "y": cy},
                     en - dur + 0.6, en))
     return out

@@ -1,7 +1,7 @@
 """Render a project to a finished 9:16 MP4: cut -> captions/hook/labels (libass) -> chrome accents -> loudness."""
 import json, os, re, subprocess, tempfile
 from pathlib import Path
-from .config import ffmpeg_bin, video_encoder_args, FONTS, STICKERS, W, H, FPS
+from .config import ffmpeg_bin, video_encoder_args, filter_script_args, FONTS, STICKERS, W, H, FPS
 from .media import run_with_progress
 from .story import plan_clips, Audio
 from . import cards as C
@@ -197,16 +197,22 @@ def render(project, project_dir, out_path, on_progress=None, music=None, music_d
     work = Path(tempfile.mkdtemp(prefix="render_", dir=pdir))
     segs, timeline, tout = [], [], 0.0
     for i, c in enumerate(clips):
-        d = c["src_end"] - c["src_start"]
+        # Every piece is a whole number of frames, and its audio is cut to exactly that length.
+        # Before, the picture rounded to frames but the sound didn't, so the voice crept ahead of the
+        # lips a little at every cut (a third of a second by the end of a 12-cut video).
+        n = max(1, round((c["src_end"] - c["src_start"]) * FPS))
+        dv = n / FPS
+        ns = n * 48000 // FPS
         # PCM audio in the pieces: AAC pieces each carry encoder delay, which nibbles the first and last
         # syllable at every join. Tiny fades sit in the silence padding, so no word is touched.
         fn = work / f"seg{i:03d}.mov"
-        af = f"afade=t=in:d=0.012,afade=t=out:st={max(d - 0.025, 0):.3f}:d=0.025"
-        subprocess.run([ffmpeg_bin(), "-v", "error", "-y", "-ss", f"{c['src_start']:.3f}", "-t", f"{d:.3f}", "-i", str(src),
-                        "-vf", f"fps={FPS},setsar=1", "-af", af] + video_encoder_args("proxy") +
+        af = (f"aresample=48000,apad,atrim=end_sample={ns},"
+              f"afade=t=in:d=0.012,afade=t=out:st={max(dv - 0.025, 0):.3f}:d=0.025")
+        subprocess.run([ffmpeg_bin(), "-v", "error", "-y", "-ss", f"{c['src_start']:.3f}", "-t", f"{dv + 0.25:.3f}",
+                        "-i", str(src), "-vf", f"fps={FPS},setsar=1", "-frames:v", str(n), "-af", af] +
+                       video_encoder_args("proxy") +
                        ["-pix_fmt", "yuv420p", "-c:a", "pcm_s16le", "-ar", "48000", "-ac", "2", str(fn)], check=True)
-        dur = float(subprocess.check_output([ffmpeg_bin("ffprobe"), "-v", "error", "-show_entries", "format=duration",
-                                             "-of", "csv=p=0", str(fn)]))
+        dur = dv
         segs.append(fn)
         timeline.append({**c, "out": tout, "dur": dur})
         tout += dur
@@ -237,7 +243,7 @@ def render(project, project_dir, out_path, on_progress=None, music=None, music_d
                f"[vb]ass='{tpath}':fontsdir='{fonts}'[vt]",
                f"[vp]trim=end={hook_dur:.3f},setpts=PTS-STARTPTS[vpt]",
                f"[{k}:v]format=rgba,alphaextract,scale={W}:{H}:flags=bicubic[mk]",
-               f"[vpt][mk]alphamerge[pers]",
+               f"[vpt][mk]alphamerge,fade=t=in:st={T.behind_start(hook, style):.2f}:d={T.BEHIND_FADE}:alpha=1[pers]",
                f"[vt][pers]overlay=0:0:eof_action=pass[vbh]"]
         cur = "vbh"
     accents = []
@@ -291,7 +297,7 @@ def render(project, project_dir, out_path, on_progress=None, music=None, music_d
     else:
         fc.append(f"[0:a]{voice},loudnorm=I=-14:TP=-1.5:LRA=11[aout]")
     (work / "fc.txt").write_text(";\n".join(fc))
-    cmd = [ffmpeg_bin(), "-v", "error", "-y"] + inputs + ["-filter_complex_script", str(work / "fc.txt"),
+    cmd = [ffmpeg_bin(), "-v", "error", "-y"] + inputs + filter_script_args(work / "fc.txt") + [
            "-map", "[vout]", "-map", "[aout]"] + video_encoder_args("final") + \
           ["-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-movflags", "+faststart",
            "-shortest", str(out_path)]

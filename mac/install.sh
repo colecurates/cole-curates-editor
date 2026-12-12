@@ -70,8 +70,8 @@ cat > "$APP/Contents/Info.plist" <<EOF
   <key>CFBundleName</key><string>$APP_NAME</string>
   <key>CFBundleDisplayName</key><string>$APP_NAME</string>
   <key>CFBundleIdentifier</key><string>com.colecurates.studio</string>
-  <key>CFBundleVersion</key><string>0.6</string>
-  <key>CFBundleShortVersionString</key><string>0.6</string>
+  <key>CFBundleVersion</key><string>0.6.2</string>
+  <key>CFBundleShortVersionString</key><string>0.6.2</string>
   <key>CFBundleExecutable</key><string>launcher</string>
   <key>CFBundleIconFile</key><string>icon</string>
   <key>CFBundlePackageType</key><string>APPL</string>

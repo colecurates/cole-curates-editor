@@ -299,6 +299,27 @@ def title_styles_ass(S):
             f"Style: FlapChar,TikTok Sans Bold,60,&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,0,0,5,0,0,0,1\n")
 
 
+BEHIND_FADE = 0.18
+
+
+def behind_start(hook, S):
+    """When Cole "walks in front" of the title. The title lands in front of her first so it can be read,
+    then her cut-out fades in over it. Mirrored in ui Titles.tsx behindStart()."""
+    if not (hook or {}).get("text"):
+        return 0.0
+    hd = float(hook.get("dur", 4.0))
+    look = hook.get("style") if hook.get("style") in TITLE_STYLES else "clean"
+    if look == "mixed":
+        n = sum(len(line) for line in mixed_layout(hook["text"], S["hook_size"]))
+        t = (100 + 85 * max(n - 1, 0) + 140) / 1000 + 0.35
+    elif look == "flap":
+        lands = [tl["land"] for tl in flap_board(hook["text"], 0)[0] if tl["ch"] != " "]
+        t = (max(lands) if lands else 0.6) + 0.3
+    else:
+        t = 0.6
+    return round(max(0.0, min(t, hd - 0.6)), 2)
+
+
 def title_events(hook, S):
     """Dialogue lines for the kicker + headline, whichever look is chosen."""
     if not (hook or {}).get("text"):

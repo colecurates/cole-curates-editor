@@ -1,4 +1,4 @@
-import os, sys, shutil
+import os, re, sys, shutil
 from pathlib import Path
 
 APP_NAME = "Cole Curates Studio"
@@ -53,6 +53,26 @@ def ffmpeg_has_libass():
         except Exception:
             _BIN_CACHE["libass"] = False
     return _BIN_CACHE["libass"]
+
+
+def ffmpeg_major():
+    """Major version of the ffmpeg we use (0 when it can't be read, e.g. a git build)."""
+    if "major" not in _BIN_CACHE:
+        import subprocess
+        try:
+            out = subprocess.run([ffmpeg_bin(), "-hide_banner", "-version"], capture_output=True, text=True, timeout=20).stdout
+            m = re.search(r"ffmpeg version n?(\d+)\.", out)
+            _BIN_CACHE["major"] = int(m.group(1)) if m else 0
+        except Exception:
+            _BIN_CACHE["major"] = 0
+    return _BIN_CACHE["major"]
+
+
+def filter_script_args(path):
+    """Read the filter graph from a file. ffmpeg 7+ spells it "-/filter_complex <file>" (8.x+ dropped
+    -filter_complex_script, which Cole's ffmpeg-full 9.1 refuses); older builds only know the old name."""
+    major = ffmpeg_major()
+    return ["-/filter_complex", str(path)] if (major >= 7 or major == 0) else ["-filter_complex_script", str(path)]
 
 
 def video_encoder_args(quality="final"):

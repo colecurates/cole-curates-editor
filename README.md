@@ -16,6 +16,15 @@ Everything runs on your Mac: videos never leave your computer. The optional AI f
 6. **Words**: fix mishearings ("chat you pt" → "ChatGPT").
 7. **Export** a 1080x1920 MP4 to `~/Movies/Cole Curates Studio/exports`, with edit notes saved next to it.
 
+### Fixed in v0.6.2
+
+- Exports work on newer ffmpeg (8.x and 9.x, e.g. Homebrew `ffmpeg-full` 9.1), which dropped `-filter_complex_script`
+  and refuses a size change going into a fade (pop-in graphics and end buttons).
+- Voice stays on your lips: each cut is a whole number of frames and its sound is cut to exactly that length, so the
+  audio no longer creeps ahead at every join.
+- Title behind me: the title lands in front of you first so it can be read, then you step in front of it.
+- End buttons move above or below the caption line, so a caption word never sits on a button.
+
 ### New in v0.6
 
 - **Title styles** (Look tab): *Clean*, *Mixed fonts* (bold sans, serif italic and script in one title, words pop in one

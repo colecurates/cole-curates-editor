@@ -145,6 +145,22 @@ function flapChar(i: number, t: number, land: number, ch: string) {
   return FLAP_CHARS[h32(i * 7919 + k * 104729 + 1) % FLAP_CHARS.length]
 }
 
+/* When Cole "walks in front" of the title: after it has landed, so it reads first. Mirrors engine/titles.py behind_start(). */
+export const BEHIND_FADE = 0.18
+export function behindStart(hook: Project["hook"], st: Style): number {
+  if (!hook.text) return 0
+  const look = hook.style ?? "clean"
+  let t = 0.6
+  if (look === "mixed") {
+    const n = mixedLayout(hook.text, st.hook_size).reduce((a, l) => a + l.length, 0)
+    t = (100 + 85 * Math.max(n - 1, 0) + 140) / 1000 + 0.35
+  } else if (look === "flap") {
+    const lands = flapBoard(hook.text, 0).filter((tl) => tl.ch !== " ").map((tl) => tl.land)
+    t = (lands.length ? Math.max(...lands) : 0.6) + 0.3
+  }
+  return Math.round(Math.max(0, Math.min(t, hook.dur - 0.6)) * 100) / 100
+}
+
 /* ---------- the overlay ---------- */
 export default function TitleOverlay({ hook, st, t, k }: { hook: Project["hook"]; st: Style; t: number; k: number }) {
   const hd = hook.dur

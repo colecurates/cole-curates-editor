@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react"
 import { Pause, Play, RotateCcw } from "lucide-react"
 import { api, cardAnim, cardTilt, CARD_DEFAULTS, CUTOUT_DEFAULTS, fmt, isCutout, isNumberWord, type BehindStatus, type Card, type Clip, type Project, type Word } from "@/lib/api"
-import TitleOverlay, { fpx } from "./Titles"
+import TitleOverlay, { fpx, behindStart, BEHIND_FADE } from "./Titles"
 
 const PW = 380 // preview width in px (output is 1080 wide)
 const K = PW / 1080
@@ -189,16 +189,21 @@ export default function Preview({ project, words }: { project: Project; words: W
     if (!c || !m?.complete || !m.naturalWidth) return
     c.globalCompositeOperation = "source-over"
     c.clearRect(0, 0, w, h)
+    const fadeIn = Math.min(1, Math.max(0, (outT - behindStart(project.hook, st)) / BEHIND_FADE))
+    if (fadeIn <= 0) return
+    c.globalAlpha = fadeIn
     c.drawImage(v, 0, 0, w, h)
+    c.globalAlpha = 1
     c.globalCompositeOperation = "destination-in"
     c.drawImage(m, 0, 0, w, h)
   })
 
   // end-of-video buttons
   const ctaDur = Number(st.cta_dur ?? 3.4)
+  const [followY, commentY] = ctaYs(st.caption_y)
   const ctas = !st.cta_on || total < 6 ? [] : ([
-    st.cta_follow?.trim() ? { kind: "follow" as const, text: st.cta_follow.trim(), s0: total - 0.12 - ctaDur, e0: total - 0.12, y: 1270 } : null,
-    st.cta_comment?.trim() ? { kind: "comment" as const, text: st.cta_comment.trim(), s0: total - 0.12 - ctaDur + 0.6, e0: total - 0.12, y: 1420 } : null,
+    st.cta_follow?.trim() ? { kind: "follow" as const, text: st.cta_follow.trim(), s0: total - 0.12 - ctaDur, e0: total - 0.12, y: followY } : null,
+    st.cta_comment?.trim() ? { kind: "comment" as const, text: st.cta_comment.trim(), s0: total - 0.12 - ctaDur + 0.6, e0: total - 0.12, y: commentY } : null,
   ].filter(Boolean) as { kind: "follow" | "comment"; text: string; s0: number; e0: number; y: number }[])
 
   return (
@@ -300,6 +305,12 @@ function PreviewCard({ card, pid, t, s0, e0 }: { card: Card; pid: string; t: num
 }
 
 /** The follow pill and comment bubble, drawn like the exported ones (engine/cta.py), same pop and float. */
+// below the caption line, or above it when captions sit low (mirrors engine/cta.py positions())
+function ctaYs(captionY: number): [number, number] {
+  if (captionY <= 1150) { const fy = Math.max(1270, captionY + 200); return [fy, fy + 160] }
+  return [captionY - 360, captionY - 200]
+}
+
 function PreviewCta({ kind, text, s0, e0, y, t }: { kind: "follow" | "comment"; text: string; s0: number; e0: number; y: number; t: number }) {
   if (t < s0 || t > e0) return null
   const u = Math.min(1, Math.max(0, (t - s0) / 0.24))
