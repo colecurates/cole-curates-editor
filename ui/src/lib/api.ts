@@ -82,9 +82,9 @@ export interface Style {
   [k: string]: unknown
 }
 
-export type TitleStyle = "clean" | "mixed" | "flap"
+export type TitleStyle = "clean" | "mixed" | "flap" | "big"
 export interface PostKit { caption: string; hashtags: string[]; comment_prompt: string; follow_line: string; source: "ai" | "template"; note?: string }
-export interface BehindStatus { available: boolean; ready: boolean; frames?: number; fps?: number; key?: string }
+export interface BehindStatus { available: boolean; ready: boolean; frames?: number; fps?: number; key?: string; head_y?: number | null; v?: number }
 
 export interface Project {
   id: string
@@ -94,7 +94,7 @@ export interface Project {
   duration: number
   sentences: Sentence[]
   order: string[]
-  hook: { kicker: string; text: string; dur: number; style?: TitleStyle; behind?: boolean }
+  hook: { kicker: string; text: string; dur: number; style?: TitleStyle; behind?: boolean; behind_when?: "start" | "after"; fit_key?: string }
   postkit?: PostKit
   style: Style
   fixes: [string, string][]
@@ -186,7 +186,7 @@ export const api = {
   postkit: (id: string) => j<PostKit>(fetch(`/api/projects/${id}/postkit`, json("POST", {}))),
   behind: (id: string) => j<BehindStatus>(fetch(`/api/projects/${id}/behind`)),
   prepareBehind: (id: string) => j<Job>(fetch(`/api/projects/${id}/behind`, json("POST", {}))),
-  maskUrl: (id: string, key: string, n: number) => `/api/projects/${id}/masks/${key}/m${String(n).padStart(4, "0")}.png`,
+  maskUrl: (id: string, key: string, n: number, v?: number) => `/api/projects/${id}/masks/${key}/m${String(n).padStart(4, "0")}.png${v ? `?v=${v}` : ""}`,
 }
 
 export type TripKind = "arrival" | "detail" | "reaction"

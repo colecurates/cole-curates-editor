@@ -3,6 +3,7 @@
 - clean: one font, the v0.5 look
 - mixed: every key word in its own font (bold sans, serif italic, script), words pop in one by one
 - flap:  a split-flap departures board; each tile flips through letters and lands on the title
+- big:   a small lead line plus one huge word (the place or the *starred* words) that sits behind you
 
 Everything is drawn by libass, so the export needs nothing extra. The preview (ui Preview.tsx) mirrors
 the same layout and the same deterministic flip sequence (h32 below), so what you see is what exports.
@@ -13,7 +14,7 @@ from PIL import ImageFont
 
 from .config import FONTS, W
 
-TITLE_STYLES = ("clean", "mixed", "flap")
+TITLE_STYLES = ("clean", "mixed", "flap", "big")
 
 FONT_FILES = {
     "TikTok Sans Medium": "TikTokSans-Medium.ttf", "TikTok Sans SemiBold": "TikTokSans-SemiBold.ttf",
@@ -299,17 +300,135 @@ def title_styles_ass(S):
             f"Style: FlapChar,TikTok Sans Bold,60,&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,0,0,5,0,0,0,1\n")
 
 
+# ---------- big word (made for "title behind me") ----------
+
+BIG_FONT, LEAD_FONT = "TikTok Sans Black", "TikTok Sans Bold"
+BIG_MAX_EM = 230
+# TikTok Sans as libass lays it out, in em from the top of the line box (measured): cap top, baseline
+CAP_TOP, BASELINE = 0.416, 1.125
+
+
+def big_split(text):
+    """(lead, punch, tail): the *starred* words become the big word, else a place name, else a promise word
+    (free, budget, $500...), else the last word. Words before it go above, words after it go below."""
+    raw = (text or "").replace("\n", " ").strip()
+    parts = re.split(r"\*", raw)
+    if len(parts) >= 3 and parts[1].strip():
+        return " ".join(parts[0].split()), " ".join(parts[1].split()), " ".join(" ".join(parts[2:]).split())
+    words = raw.replace("*", "").split()
+    if not words:
+        return "", "", ""
+    core = [re.sub(r"[^\w$%']", "", w).lower() for w in words]
+    idx = []
+    caps = [i for i in range(1, len(words)) if words[i][:1].isupper() and core[i] not in STOP]
+    if caps:   # the last run of capitalised words ("Puerto Vallarta")
+        j = caps[-1]; idx = [j]
+        while idx[0] - 1 >= 1 and (idx[0] - 1) in caps:
+            idx.insert(0, idx[0] - 1)
+    if not idx:
+        idx = [next((i for i, c in enumerate(core) if SERIF_FIRST.match(c)), len(words) - 1)]
+    i0, i1 = idx[0], idx[-1] + 1
+    return " ".join(words[:i0]), " ".join(words[i0:i1]), " ".join(words[i1:])
+
+
+def big_layout(text, hs, top):
+    """Lead lines [(text, y)], small Fontsize, big lines [(text, y)], big Fontsize, tail lines [(text, y)].
+    y = line-box top in frame pixels."""
+    lead, punch, tail = big_split(text)
+    punch = re.sub(r"[.,;:]+$", "", plain(punch)).upper()
+    small = int(round(hs * 0.72))
+    split = lambda t: [l for l in wrap(t, LEAD_FONT, small).split(r"\N") if l] if t.strip() else []
+    lead_lines, tail_lines = split(lead), split(tail)
+    R = font_r(BIG_FONT)
+    maxw = W - 90
+    width = lambda t: max(measure(t, BIG_FONT, 100 * R), 1.0)
+    lines, em = [punch], min(BIG_MAX_EM, maxw / width(punch) * 100)
+    ws = punch.split()
+    if em < 90 and len(ws) > 1:   # one line reads best; two only when one would be tiny
+        cands = [[" ".join(ws[:i]), " ".join(ws[i:])] for i in range(1, len(ws))]
+        two = min(cands, key=lambda c: max(width(x) for x in c))
+        lines, em = two, min(BIG_MAX_EM, maxw / max(width(x) for x in two) * 100)
+    em = max(em, 40)
+    fs = int(round(em * R))
+    sem = small / font_r(LEAD_FONT)
+    pitch = sem * 1.18
+    out_lead, y = [], top
+    for l in lead_lines:
+        out_lead.append((l, y))
+        y += pitch
+    # snug the big caps under the lead line (its line box starts CAP_TOP em above the caps)
+    cap_y = (y - pitch + sem * BASELINE + 0.12 * em) if lead_lines else y
+    out_big = []
+    for l in lines:
+        out_big.append((l, cap_y - CAP_TOP * em))
+        cap_y += (BASELINE - CAP_TOP) * em + 0.12 * em
+    # the tail line sits just under the big caps
+    y = cap_y - 0.12 * em + 0.10 * em - sem * CAP_TOP
+    out_tail = []
+    for l in tail_lines:
+        out_tail.append((l, y))
+        y += pitch
+    return out_lead, small, out_big, fs, out_tail
+
+
+def big_events(hook, S, hd, top):
+    """(front, back): the lead line stays in front of Cole, the big word goes behind her."""
+    lead, lead_fs, big, fs, tail = big_layout(hook["text"], S["hook_size"], top)
+    white = ass_color(S.get("hook_color", "#FFFFFF"))
+    front, back = [], []
+    for l, y in lead + tail:
+        front.append(r"Dialogue: 3,%s,%s,Hook,,0,0,0,,{\an8\pos(%d,%d)\fn%s\fs%d\c%s\fad(150,250)\blur0.4}%s"
+                     % (ts(0), ts(hd), W // 2, int(round(y)), LEAD_FONT, lead_fs, white, l))
+    for i, (l, y) in enumerate(big):
+        a0 = 220 + 90 * i
+        back.append(r"Dialogue: 3,%s,%s,Hook,,0,0,0,,{\an8\pos(%d,%d)\fn%s\fs%d\c%s\blur0.5\fad(0,250)"
+                    r"\alpha&HFF&\fscx72\fscy72\t(%d,%d,\alpha&H00&)\t(%d,%d,\fscx106\fscy106)\t(%d,%d,\fscx100\fscy100)}%s"
+                    % (ts(0), ts(hd), W // 2, int(round(y)), BIG_FONT, fs, white,
+                       a0, a0 + 90, a0, a0 + 200, a0 + 200, a0 + 300, l))
+    return front, back
+
+
+def fit_hook_y(hook, S, head_y):
+    """hook_y that tucks the title's last line behind the top of Cole's head (mirrors ui fitHookY)."""
+    look = hook.get("style") if hook.get("style") in TITLE_STYLES else "clean"
+    kh = 0
+    if hook.get("kicker"):
+        kick = wrap(hook["kicker"], S["kicker_font"], S["kicker_size"])
+        kh = int(round((kick.count(r"\N") + 1) * S["kicker_size"] / font_r(S["kicker_font"]) * 1.25)) + 14
+    if look == "big":
+        _, _, big, fs, _ = big_layout(hook["text"], S["hook_size"], kh)
+        em = fs / font_r(BIG_FONT)
+        off, cover = big[-1][1] + CAP_TOP * em, 0.45 * (BASELINE - CAP_TOP) * em
+    elif look == "mixed":
+        lines = mixed_layout(hook["text"], S["hook_size"])
+        y = kh + sum(_line_h(l) for l in lines[:-1])
+        h = _line_h(lines[-1]) if lines else 80
+        off, cover = y + 0.2 * h, 0.4 * h
+    elif look == "flap":
+        tiles = flap_board(hook["text"], kh + 6)[0]
+        off = max((t["y"] for t in tiles), default=kh)
+        cover = 0.4 * (tiles[0]["h"] if tiles else 100)
+    else:
+        n = wrap(hook["text"], S["hook_font"], S["hook_size"]).count(r"\N") + 1
+        pitch = S["hook_size"] / font_r(S["hook_font"]) * 1.22
+        off, cover = kh + (n - 1) * pitch + 0.25 * pitch, 0.4 * pitch
+    return int(round(max(120, min(600, head_y - cover - off))))
+
+
 BEHIND_FADE = 0.18
 
 
 def behind_start(hook, S):
-    """When Cole "walks in front" of the title. The title lands in front of her first so it can be read,
-    then her cut-out fades in over it. Mirrored in ui Titles.tsx behindStart()."""
-    if not (hook or {}).get("text"):
+    """When Cole steps in front of the title. Default ("start"): she is in front from the first frame, so it
+    reads as text behind her. "after": the title lands in front of her first, then her cut-out fades in.
+    Mirrored in ui Titles.tsx behindStart()."""
+    if not (hook or {}).get("text") or hook.get("behind_when", "start") != "after":
         return 0.0
     hd = float(hook.get("dur", 4.0))
     look = hook.get("style") if hook.get("style") in TITLE_STYLES else "clean"
-    if look == "mixed":
+    if look == "big":
+        t = 0.22 + 0.09 * 2 + 0.35
+    elif look == "mixed":
         n = sum(len(line) for line in mixed_layout(hook["text"], S["hook_size"]))
         t = (100 + 85 * max(n - 1, 0) + 140) / 1000 + 0.35
     elif look == "flap":
@@ -320,23 +439,30 @@ def behind_start(hook, S):
     return round(max(0.0, min(t, hd - 0.6)), 2)
 
 
-def title_events(hook, S):
-    """Dialogue lines for the kicker + headline, whichever look is chosen."""
+def title_events(hook, S, part="all"):
+    """Dialogue lines for the kicker + headline, whichever look is chosen.
+    part: "all" | "back" (drawn under Cole when the title is behind her) | "front" (drawn over her)."""
     if not (hook or {}).get("text"):
         return []
     hd = float(hook.get("dur", 4.0))
     look = hook.get("style") if hook.get("style") in TITLE_STYLES else "clean"
-    ev = []
+    front, back = [], []
     top = S["hook_y"]
     if hook.get("kicker"):
         kick = wrap(hook["kicker"], S["kicker_font"], S["kicker_size"])
-        ev.append(r"Dialogue: 3,%s,%s,Kicker,,0,0,0,,{\fad(150,250)\blur0.4}%s" % (ts(0), ts(hd), kick))
+        # with the big word, the kicker stays readable in front; other looks go behind whole
+        (front if look == "big" else back).append(
+            r"Dialogue: 3,%s,%s,Kicker,,0,0,0,,{\fad(150,250)\blur0.4}%s" % (ts(0), ts(hd), kick))
         top += int(round((kick.count(r"\N") + 1) * S["kicker_size"] / font_r(S["kicker_font"]) * 1.25)) + 14
     if look == "mixed":
-        ev += mixed_events(hook, S, hd, top)[0]
+        back += mixed_events(hook, S, hd, top)[0]
     elif look == "flap":
-        ev += flap_events(hook, S, hd, top + 6)[0]
+        back += flap_events(hook, S, hd, top + 6)[0]
+    elif look == "big":
+        f, b = big_events(hook, S, hd, top)
+        front += f
+        back += b
     else:
-        ev.append(r"Dialogue: 3,%s,%s,Hook,,0,0,%d,,{\fad(150,250)\blur0.4}%s"
-                  % (ts(0), ts(hd), top, wrap(hook["text"], S["hook_font"], S["hook_size"])))
-    return ev
+        back.append(r"Dialogue: 3,%s,%s,Hook,,0,0,%d,,{\fad(150,250)\blur0.4}%s"
+                    % (ts(0), ts(hd), top, wrap(hook["text"], S["hook_font"], S["hook_size"])))
+    return front + back if part == "all" else (front if part == "front" else back)

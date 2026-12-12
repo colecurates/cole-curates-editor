@@ -145,13 +145,110 @@ function flapChar(i: number, t: number, land: number, ch: string) {
   return FLAP_CHARS[h32(i * 7919 + k * 104729 + 1) % FLAP_CHARS.length]
 }
 
+/* ---------- big word (made for "title behind me") ---------- */
+const BIG_FONT = "TikTok Sans Black", LEAD_FONT = "TikTok Sans Bold"
+const BIG_MAX_EM = 230
+const CAP_TOP = 0.416, BASELINE = 1.125   // libass line box, in em (measured)
+const CSS_BASE = 1.0                       // with lineHeight 1.3 the browser puts the baseline 1.0 em down
+
+function bigSplit(text: string): [string, string, string] {
+  const raw = (text || "").replace(/\n/g, " ").trim()
+  const parts = raw.split("*")
+  const sq = (t: string) => t.split(/\s+/).filter(Boolean).join(" ")
+  if (parts.length >= 3 && parts[1].trim()) return [sq(parts[0]), sq(parts[1]), sq(parts.slice(2).join(" "))]
+  const words = raw.replace(/\*/g, "").split(/\s+/).filter(Boolean)
+  if (!words.length) return ["", "", ""]
+  const core = words.map((w) => w.replace(/[^\w$%']/g, "").toLowerCase())
+  let idx: number[] = []
+  const caps = words.map((_, i) => i).filter((i) => i >= 1 && /^[A-Z]/.test(words[i]) && !STOP.has(core[i]))
+  if (caps.length) {
+    idx = [caps[caps.length - 1]]
+    while (idx[0] - 1 >= 1 && caps.includes(idx[0] - 1)) idx.unshift(idx[0] - 1)
+  }
+  if (!idx.length) { const f = core.findIndex((c) => SERIF_FIRST.test(c)); idx = [f >= 0 ? f : words.length - 1] }
+  const i0 = idx[0], i1 = idx[idx.length - 1] + 1
+  return [words.slice(0, i0).join(" "), words.slice(i0, i1).join(" "), words.slice(i1).join(" ")]
+}
+
+interface BigLayout { lead: [string, number][]; small: number; big: [string, number][]; fs: number; tail: [string, number][] }
+function bigLayout(text: string, hs: number, top: number): BigLayout {
+  const [lead, punch0, tail] = bigSplit(text)
+  const punch = plain(punch0).replace(/[.,;:]+$/, "").toUpperCase()
+  const small = Math.round(hs * 0.72)
+  const split = (t: string) => (t.trim() ? wrapLines(t, LEAD_FONT, small) : [])
+  const leadLines = split(lead), tailLines = split(tail)
+  const R = fontR(BIG_FONT), maxw = W - 90
+  const width = (t: string) => Math.max(measure(t, BIG_FONT, 100 * R), 1)
+  let lines = [punch], em = Math.min(BIG_MAX_EM, (maxw / width(punch)) * 100)
+  const ws = punch.split(" ").filter(Boolean)
+  if (em < 90 && ws.length > 1) {
+    const cands = ws.slice(1).map((_, i) => [ws.slice(0, i + 1).join(" "), ws.slice(i + 1).join(" ")])
+    const two = cands.reduce((a, b) => (Math.max(...b.map(width)) < Math.max(...a.map(width)) ? b : a))
+    lines = two; em = Math.min(BIG_MAX_EM, (maxw / Math.max(...two.map(width))) * 100)
+  }
+  em = Math.max(em, 40)
+  const fs = Math.round(em * R)
+  const sem = small / fontR(LEAD_FONT), pitch = sem * 1.18
+  const outLead: [string, number][] = []
+  let y = top
+  for (const l of leadLines) { outLead.push([l, y]); y += pitch }
+  let capY = leadLines.length ? y - pitch + sem * BASELINE + 0.12 * em : y
+  const outBig: [string, number][] = []
+  for (const l of lines) { outBig.push([l, capY - CAP_TOP * em]); capY += (BASELINE - CAP_TOP) * em + 0.12 * em }
+  y = capY - 0.12 * em + 0.1 * em - sem * CAP_TOP
+  const outTail: [string, number][] = []
+  for (const l of tailLines) { outTail.push([l, y]); y += pitch }
+  return { lead: outLead, small, big: outBig, fs, tail: outTail }
+}
+
+function kickerBlock(hook: Project["hook"], st: Style) {
+  const kickerFont = (st.kicker_font as string) ?? "TikTok Sans Bold Slant"
+  const kickerSize = (st.kicker_size as number) ?? 50
+  const lines = hook.kicker ? wrapLines(hook.kicker, kickerFont, kickerSize) : []
+  return { lines, font: kickerFont, size: kickerSize, h: lines.length ? Math.round(lines.length * (kickerSize / fontR(kickerFont)) * 1.25) + 14 : 0 }
+}
+
+/** hook_y that tucks the title's last line behind the top of Cole's head (headY in 1920-tall pixels). */
+export function fitHookY(hook: Project["hook"], st: Style, headY: number): number {
+  const look = hook.style ?? "clean"
+  const kh = kickerBlock(hook, st).h
+  let off = 0, cover = 0   // off: from hook_y to the top of the last line's letters; cover: px of it to hide
+  if (look === "big") {
+    const L = bigLayout(hook.text, st.hook_size, kh)
+    const em = L.fs / fontR(BIG_FONT)
+    off = L.big[L.big.length - 1][1] + CAP_TOP * em
+    cover = 0.45 * (BASELINE - CAP_TOP) * em
+  } else if (look === "mixed") {
+    const lines = mixedLayout(hook.text, st.hook_size)
+    let y = kh
+    lines.slice(0, -1).forEach((l) => { y += lineH(l) })
+    const h = lineH(lines[lines.length - 1] ?? [])
+    off = y + 0.2 * h; cover = 0.4 * h
+  } else if (look === "flap") {
+    const tiles = flapBoard(hook.text, kh + 6)
+    const last = tiles.length ? Math.max(...tiles.map((t) => t.y)) : kh
+    const th = tiles[0]?.h ?? 100
+    off = last; cover = 0.4 * th
+  } else {
+    const font = (st.hook_font as string) ?? "TikTok Sans Bold"
+    const n = wrapLines(hook.text, font, st.hook_size).length
+    const pitch = (st.hook_size / fontR(font)) * 1.22
+    off = kh + (n - 1) * pitch + 0.25 * pitch; cover = 0.4 * pitch
+  }
+  // the head top should sit `cover` px below the top of the last line's letters; never above 120 px,
+  // where TikTok's and Reels' top bar would cover the kicker (then the head just covers a bit more)
+  return Math.round(Math.max(120, Math.min(600, headY - cover - off)))
+}
+
 /* When Cole "walks in front" of the title: after it has landed, so it reads first. Mirrors engine/titles.py behind_start(). */
 export const BEHIND_FADE = 0.18
 export function behindStart(hook: Project["hook"], st: Style): number {
-  if (!hook.text) return 0
+  if (!hook.text || (hook.behind_when ?? "start") !== "after") return 0
   const look = hook.style ?? "clean"
   let t = 0.6
-  if (look === "mixed") {
+  if (look === "big") {
+    t = 0.22 + 0.09 * 2 + 0.35
+  } else if (look === "mixed") {
     const n = mixedLayout(hook.text, st.hook_size).reduce((a, l) => a + l.length, 0)
     t = (100 + 85 * Math.max(n - 1, 0) + 140) / 1000 + 0.35
   } else if (look === "flap") {
@@ -162,7 +259,8 @@ export function behindStart(hook: Project["hook"], st: Style): number {
 }
 
 /* ---------- the overlay ---------- */
-export default function TitleOverlay({ hook, st, t, k }: { hook: Project["hook"]; st: Style; t: number; k: number }) {
+/** part: "all", or with the title behind Cole, "back" (drawn under her) and "front" (drawn over her). */
+export default function TitleOverlay({ hook, st, t, k, part = "all" }: { hook: Project["hook"]; st: Style; t: number; k: number; part?: "all" | "front" | "back" }) {
   const hd = hook.dur
   const fadeOut = Math.min(1, Math.max(0, (hd - t) / 0.25))
   const kickerFont = (st.kicker_font as string) ?? "TikTok Sans Bold Slant"
@@ -174,23 +272,53 @@ export default function TitleOverlay({ hook, st, t, k }: { hook: Project["hook"]
   const look = hook.style ?? "clean"
   const shadow = "0 2px 5px #0007"
   const hookFont = (st.hook_font as string) ?? "TikTok Sans Bold"
+  const back = part !== "front", front = part !== "back"
+  const showKicker = look === "big" ? front : back
+  const white = (st.hook_color as string) ?? "#fff"
   return (
     <div className="pointer-events-none absolute inset-0" style={{ opacity: fadeOut }}>
-      {kickerLines.length > 0 && (
+      {look === "big" && (() => {
+        const L = bigLayout(hook.text, st.hook_size, top)
+        const sem = L.small / fontR(LEAD_FONT), em = L.fs / fontR(BIG_FONT)
+        const smallLine = ([l, y]: [string, number], i: number) => (
+          <div key={`s${i}`} className="absolute inset-x-0 whitespace-nowrap text-center" style={{
+            top: (y + (BASELINE - CSS_BASE) * sem) * k, fontFamily: LEAD_FONT, fontSize: sem * k, lineHeight: 1.3,
+            color: white, textShadow: shadow, opacity: Math.min(1, t / 0.15),
+          }}>{l}</div>
+        )
+        return (
+          <>
+            {back && L.big.map(([l, y], i) => {
+              const a0 = (220 + 90 * i) / 1000
+              const u = t - a0
+              const sc = u < 0 ? 0.72 : u < 0.2 ? 0.72 + (1.06 - 0.72) * (u / 0.2) : u < 0.3 ? 1.06 - 0.06 * ((u - 0.2) / 0.1) : 1
+              return (
+                <div key={`b${i}`} className="absolute inset-x-0 whitespace-nowrap text-center" style={{
+                  top: (y + (BASELINE - CSS_BASE) * em) * k, fontFamily: BIG_FONT, fontSize: em * k, lineHeight: 1.3,
+                  color: white, textShadow: shadow, opacity: Math.min(1, Math.max(0, u / 0.09)),
+                  transform: `scale(${sc})`, transformOrigin: "50% 0",
+                }}>{l}</div>
+              )
+            })}
+            {front && [...L.lead, ...L.tail].map(smallLine)}
+          </>
+        )
+      })()}
+      {showKicker && kickerLines.length > 0 && (
         <div className="absolute inset-x-0 text-center" style={{ top: kickerTop * k, opacity: Math.min(1, t / 0.15), lineHeight: 1.25 }}>
           {kickerLines.map((l, i) => (
             <div key={i} style={{ fontFamily: kickerFont, fontSize: fpx(kickerFont, kickerSize, k), color: st.kicker_color, textShadow: "0 2px 6px #0008" }}>{l}</div>
           ))}
         </div>
       )}
-      {look === "clean" && (
+      {back && look === "clean" && (
         <div className="absolute inset-x-0 text-center" style={{ top: top * k, opacity: Math.min(1, t / 0.15), lineHeight: 1.22 }}>
           {wrapLines(hook.text, hookFont, st.hook_size).map((l, i) => (
             <div key={i} style={{ fontFamily: hookFont, fontSize: fpx(hookFont, st.hook_size, k), color: (st.hook_color as string) ?? "#fff", textShadow: shadow }}>{l}</div>
           ))}
         </div>
       )}
-      {look === "mixed" && (() => {
+      {back && look === "mixed" && (() => {
         let y = top, n = 0
         const sc = 0.92 + 0.08 * Math.min(1, t / 0.26)
         return mixedLayout(hook.text, st.hook_size).map((line, li) => {
@@ -212,7 +340,7 @@ export default function TitleOverlay({ hook, st, t, k }: { hook: Project["hook"]
           return el
         })
       })()}
-      {look === "flap" && flapBoard(hook.text, top + 6).map((tl) => {
+      {back && look === "flap" && flapBoard(hook.text, top + 6).map((tl) => {
         const vis = Math.min(1, Math.max(0, (t - tl.t0) / 0.12))
         if (vis <= 0) return null
         const ch = flapChar(tl.i, t, tl.land, tl.ch)
