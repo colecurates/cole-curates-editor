@@ -16,6 +16,16 @@ Everything runs on your Mac: videos never leave your computer. The optional AI f
 6. **Words**: fix mishearings ("chat you pt" → "ChatGPT").
 7. **Export** a 1080x1920 MP4 to `~/Movies/Cole Curates Studio/exports`, with edit notes saved next to it.
 
+### New in v0.6.4 and v0.6.5
+
+- **Title behind me reads as behind you**: you're in front of the words from the first frame (or pick "after the
+  title lands"), and once your Mac has found you, the title is tucked behind the top of your head automatically
+  ("Tuck the title behind my head" does it again after you change things).
+- **Big word** title style: a small lead line plus one huge word (the place, or the \*starred\* words) made to sit
+  behind you.
+- Preparing the cut-outs shows progress, a second request can't damage them, and the paused preview shows the
+  finished title. Preview accents match the export.
+
 ### Fixed in v0.6.2 and v0.6.3
 
 - Exports work on newer ffmpeg (8.x and 9.x, e.g. Homebrew `ffmpeg-full` 9.1), which dropped `-filter_complex_script`

@@ -9,9 +9,10 @@ import { Textarea } from "@/components/ui/textarea"
 import { Progress } from "@/components/ui/progress"
 import {
   api, CARD_DEFAULTS, CUTOUT_DEFAULTS, cardAnim, fmt, isCutout, isNumberWord, pickFile, pollJob,
-  type Card, type CardAnim, type CardFrame, type CardSide, type CheckWord, type Job, type PostKit, type Preset, type Project, type Style, type TitleStyle, type Word,
+  type BehindStatus, type Card, type CardAnim, type CardFrame, type CardSide, type CheckWord, type Job, type PostKit, type Preset, type Project, type Style, type TitleStyle, type Word,
 } from "@/lib/api"
 import GraphicsPicker, { cardFromPick } from "./GraphicsPicker"
+import { fitHookY } from "./Titles"
 import { SmoothButton, VideoAmbient } from "./shims"
 import { cn } from "@/lib/utils"
 
@@ -21,8 +22,46 @@ const POP_COLORS = ["#FF6F61", "#62E8C4", "#00AAE4", "#FFF4B8"]
 const TITLE_LOOKS: [TitleStyle, string, React.ReactNode][] = [
   ["clean", "Clean", <span key="c" style={{ fontFamily: "TikTok Sans Bold", fontSize: 15 }}>Aa title</span>],
   ["mixed", "Mixed fonts", <span key="m" className="whitespace-nowrap" style={{ fontSize: 15 }}><span style={{ fontFamily: "TikTok Sans Black" }}>so </span><span style={{ fontFamily: "Instrument Serif", fontStyle: "italic", fontSize: 18 }}>free </span><span style={{ fontFamily: "Pacifico", color: "var(--seafoam)", fontSize: 12 }}>trip</span></span>],
+  ["big", "Big word", <span key="b" className="flex flex-col items-center leading-none"><span style={{ fontFamily: "TikTok Sans Bold", fontSize: 8 }}>my trip to</span><span style={{ fontFamily: "TikTok Sans Black", fontSize: 19 }}>BALI</span></span>],
   ["flap", "Departure board", <span key="f" className="flex gap-[2px]">{"GATE".split("").map((ch, i) => <span key={i} className="flex h-[22px] w-[15px] items-center justify-center rounded-[3px] text-[12px] font-bold text-white" style={{ background: "linear-gradient(#2b3038 50%, #1a1e24 50%)" }}>{ch}</span>)}</span>],
 ]
+
+// "Title behind me" extras: when you step in front, and tuck the title behind your head (automatic once)
+function BehindTools({ project, update }: { project: Project; update: (p: Partial<Project>) => void }) {
+  const [b, setB] = useState<BehindStatus | null>(null)
+  const hook = project.hook
+  useEffect(() => {
+    let alive = true, n = 0
+    const tick = async () => {
+      const s = await api.behind(project.id).catch(() => null)
+      if (!alive) return
+      if (s) setB(s)
+      if ((!s || !s.ready) && s?.available !== false && n++ < 60) setTimeout(tick, 3000)
+    }
+    tick()
+    return () => { alive = false }
+  }, [project.id, hook.dur, hook.behind]) // eslint-disable-line react-hooks/exhaustive-deps
+  const fit = () => {
+    if (!b?.head_y) return
+    update({ style: { ...project.style, hook_y: fitHookY(hook, project.style, b.head_y) }, hook: { ...hook, fit_key: `${b.key}:${hook.style ?? "clean"}` } })
+  }
+  // first time the cut-outs are ready (or the look changes), place the title for you
+  useEffect(() => {
+    if (b?.ready && b.head_y && hook.fit_key !== `${b.key}:${hook.style ?? "clean"}`) fit()
+  }, [b?.key, b?.ready, hook.style]) // eslint-disable-line react-hooks/exhaustive-deps
+  return (
+    <div className="flex flex-col gap-3 rounded-2xl border border-border p-4">
+      <Field label="You step in front">
+        <Seg options={[["start", "From the start"], ["after", "After the title lands"]]} value={hook.behind_when ?? "start"}
+          onChange={(v) => update({ hook: { ...hook, behind_when: v as "start" | "after" } })} />
+      </Field>
+      <button onClick={fit} disabled={!b?.head_y}
+        className="h-9 rounded-full border border-[var(--seafoam)]/60 text-sm transition hover:bg-[var(--seafoam)]/10 disabled:opacity-40">
+        {b?.ready ? "Tuck the title behind my head" : b && !b.available ? "Works in the Mac app" : "Finding you in the video…"}
+      </button>
+    </div>
+  )
+}
 
 function CtaSection({ project, setStyle }: { project: Project; setStyle: (p: Partial<Style>) => void }) {
   const st = project.style
@@ -152,7 +191,7 @@ function LookTab({ project, update }: { project: Project; update: (p: Partial<Pr
         <Textarea rows={2} value={project.hook.text} placeholder={"How I landed a *free* hotel stay in *Puerto Vallarta*"} onChange={(e) => setHook({ text: e.target.value })} />
       </Field>
       <Field label="Title style">
-        <div className="grid grid-cols-3 gap-2">
+        <div className="grid grid-cols-4 gap-2">
           {TITLE_LOOKS.map(([v, name, sample]) => (
             <button key={v} onClick={() => setHook({ style: v })}
               className={cn("flex h-[68px] flex-col items-center justify-center gap-1 rounded-2xl border px-2 transition",
@@ -162,6 +201,9 @@ function LookTab({ project, update }: { project: Project; update: (p: Partial<Pr
             </button>
           ))}
         </div>
+        {project.hook.style === "big" && (
+          <div className="text-[11px] leading-relaxed text-muted-foreground">One huge word that sits behind you. Put *stars* around the word you want big. Without stars I pick the place.</div>
+        )}
         {(project.hook.style ?? "clean") === "mixed" && (
           <div className="text-[11px] leading-relaxed text-muted-foreground">Put *stars* around words to pick the fancy ones. Without stars I pick the promise word and the place.</div>
         )}
@@ -171,11 +213,12 @@ function LookTab({ project, update }: { project: Project; update: (p: Partial<Pr
           <Layers className="mt-0.5 size-4 shrink-0 text-[var(--seafoam)]" />
           <div>
             <div className="text-sm font-medium">Title behind me</div>
-            <div className="text-xs leading-relaxed text-muted-foreground">You stand in front of the words. Your Mac finds you in each frame (nothing is uploaded). Raise or lower the title with Hook height so your head covers a bit of it.</div>
+            <div className="text-xs leading-relaxed text-muted-foreground">You stand in front of the words. Your Mac finds you in each frame (nothing is uploaded), then tucks the title behind your head. Works best with Big word, and when you film with some space above your head.</div>
           </div>
         </div>
         <Switch checked={!!project.hook.behind} onCheckedChange={(v) => setHook({ behind: v })} />
       </div>
+      {project.hook.behind && <BehindTools project={project} update={update} />}
       <Field label={`Hook height: ${Math.round((st.hook_y / 1920) * 100)}% down`}>
         <Slider min={40} max={600} step={10} value={[st.hook_y]} onValueChange={(v) => setStyle({ hook_y: v[0] })} />
       </Field>

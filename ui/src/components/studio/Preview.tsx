@@ -155,6 +155,8 @@ export default function Preview({ project, words }: { project: Project; words: W
   // "text behind me": person masks for the title window (made on the Mac), drawn over the title on a canvas
   const behindOn = !!project.hook.behind && !!project.hook.text
   const [behind, setBehind] = useState<BehindStatus | null>(null)
+  const [prep, setPrep] = useState<number | null>(null)
+  const [maskTick, setMaskTick] = useState(0)
   const masks = useRef<HTMLImageElement[]>([])
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const preparing = useRef(false)
@@ -166,11 +168,20 @@ export default function Preview({ project, words }: { project: Project; words: W
       if (!alive || !b) return
       setBehind(b)
       if (b.ready && b.key && b.frames) {
-        masks.current = Array.from({ length: b.frames }, (_, i) => { const im = new Image(); im.src = api.maskUrl(project.id, b.key!, i + 1); return im })
+        let got = 0
+        setMaskTick(0)
+        masks.current = Array.from({ length: b.frames }, (_, i) => {
+          const im = new Image()
+          // redraw when masks arrive: while paused nothing else re-renders, so the cut-out would stay empty
+          im.onload = () => { got++; if (alive && (i === 0 || got === b.frames || got % 15 === 0)) setMaskTick((n) => n + 1) }
+          im.src = api.maskUrl(project.id, b.key!, i + 1, b.v)
+          return im
+        })
       } else if (b.available && !preparing.current && tries > 0) {
         preparing.current = true
         const j = await api.prepareBehind(project.id).catch(() => null)
-        if (j) { for (let n = 0; n < 120 && alive; n++) { await new Promise((r) => setTimeout(r, 1000)); const s = await api.job(j.id).catch(() => null); if (!s || s.state !== "running") break } }
+        if (j) { for (let n = 0; n < 120 && alive; n++) { await new Promise((r) => setTimeout(r, 1000)); const s = await api.job(j.id).catch(() => null); if (!s || s.state !== "running") break; setPrep(s.progress ?? 0) } }
+        setPrep(null)
         preparing.current = false
         if (alive) return check(tries - 1)
       }
@@ -180,7 +191,7 @@ export default function Preview({ project, words }: { project: Project; words: W
   }, [behindOn, project.id, project.hook.dur, clips]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     const cv = canvasRef.current, v = vids[actRef.current].current
-    if (!cv || !v || !behind?.ready || !masks.current.length || !showHook) return
+    if (!cv || !v || !behind?.ready || !masks.current.length || !showHook || v.readyState < 2) return
     const dpr = window.devicePixelRatio || 1
     const w = Math.round(PW * dpr), h = Math.round(PW * 16 / 9 * dpr)
     if (cv.width !== w) { cv.width = w; cv.height = h }
@@ -189,7 +200,7 @@ export default function Preview({ project, words }: { project: Project; words: W
     if (!c || !m?.complete || !m.naturalWidth) return
     c.globalCompositeOperation = "source-over"
     c.clearRect(0, 0, w, h)
-    const fadeIn = Math.min(1, Math.max(0, (outT - behindStart(project.hook, st)) / BEHIND_FADE))
+    const fadeIn = Math.min(1, Math.max(0, (titleT - behindStart(project.hook, st)) / BEHIND_FADE))
     if (fadeIn <= 0) return
     c.globalAlpha = fadeIn
     c.drawImage(v, 0, 0, w, h)
@@ -197,6 +208,18 @@ export default function Preview({ project, words }: { project: Project; words: W
     c.globalCompositeOperation = "destination-in"
     c.drawImage(m, 0, 0, w, h)
   })
+
+  // the title drawn in two parts (under / over Cole) once her cut-outs are ready
+  // also redraw once a paused video has its frame ready (first load, or after a seek)
+  useEffect(() => {
+    const els = [vidA.current, vidB.current].filter(Boolean) as HTMLVideoElement[]
+    const bump = () => setMaskTick((n) => (n > 0 ? n + 1 : n))
+    els.forEach((el) => { el.addEventListener("loadeddata", bump); el.addEventListener("seeked", bump) })
+    return () => els.forEach((el) => { el.removeEventListener("loadeddata", bump); el.removeEventListener("seeked", bump) })
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  const layered = behindOn && !!behind?.ready && maskTick > 0 && !!masks.current[0]?.complete
+  // paused at the very start: show the finished title instead of an empty frame
+  const titleT = !playing && outT === 0 ? Math.min(project.hook.dur - 0.3, 2.4) : outT
 
   // end-of-video buttons
   const ctaDur = Number(st.cta_dur ?? 3.4)
@@ -219,12 +242,13 @@ export default function Preview({ project, words }: { project: Project; words: W
             <span style={{ fontFamily: (st.topic_font as string) ?? "TikTok Sans SemiBold", fontSize: fpx((st.topic_font as string) ?? "TikTok Sans SemiBold", (st.topic_size as number) ?? 58, K), color: (st.topic_color as string) ?? "#fff", textShadow: "0 2px 5px #0007" }}>{st.topic}</span>
           </div>
         )}
-        {showHook && <TitleOverlay hook={project.hook} st={st} t={outT} k={K} />}
+        {showHook && <TitleOverlay hook={project.hook} st={st} t={titleT} k={K} part={layered ? "back" : "all"} />}
         {showHook && behindOn && <canvas ref={canvasRef} className="pointer-events-none absolute inset-0 h-full w-full" />}
-        {showHook && st.accents && <img src="/star4.png" className="pointer-events-none absolute animate-pulse" style={{ width: 90 * K, right: 70 * K, top: (st.hook_y + 30) * K }} />}
+        {showHook && layered && <TitleOverlay hook={project.hook} st={st} t={titleT} k={K} part="front" />}
+        {showHook && st.accents && <img src={`/accent-${(st.accent_sticker as string) ?? "star4"}.png`} className="pointer-events-none absolute animate-pulse" style={{ width: 90 * K, right: 70 * K, top: (st.hook_y + 30) * K }} />}
         {label && !showHook && (
           <div className="pointer-events-none absolute inset-x-0 text-center" style={{ top: (st.label_y as number ?? 150) * K }}>
-            {st.accents && <img src="/star4.png" className="mx-auto" style={{ width: 50 * K, marginBottom: 4 }} />}
+            {st.accents && <img src={`/accent-${(st.accent_sticker as string) ?? "star4"}.png`} className="mx-auto" style={{ width: 50 * K, marginBottom: 4 }} />}
             <span style={{ fontFamily: (st.caption_font as string) ?? "TikTok Sans SemiBold", fontSize: fpx((st.caption_font as string) ?? "TikTok Sans SemiBold", (st.label_size as number) ?? 46, K), color: "#fff", textShadow: "0 2px 5px #0007" }}>{label}</span>
           </div>
         )}
@@ -240,7 +264,7 @@ export default function Preview({ project, words }: { project: Project; words: W
         {ctas.map((c) => <PreviewCta key={c.kind} {...c} t={outT} />)}
         {behindOn && !behind?.ready && !!project.hook.text && (
           <div className="pointer-events-none absolute left-3 top-3 rounded-full bg-black/60 px-2.5 py-1 text-[10px] text-white/90">
-            {behind && !behind.available ? "text behind you works in the Mac app" : "finding you for the title…"}
+            {behind && !behind.available ? "text behind you works in the Mac app" : `finding you for the title… ${prep != null ? Math.round(prep * 100) + "%" : ""}`}
           </div>
         )}
       </div>

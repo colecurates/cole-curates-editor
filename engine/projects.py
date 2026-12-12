@@ -94,7 +94,7 @@ def _job(kind, pid, fn):
         except Exception as e:
             traceback.print_exc()
             JOBS[jid]["state"], JOBS[jid]["error"] = "error", str(e)
-            if pid:
+            if pid and kind != "behind":
                 try:
                     p = load(pid); p["status"] = "error"; p["error"] = str(e); save(p)
                 except Exception:
@@ -429,6 +429,10 @@ def behind_status(pid):
 
 def prepare_behind(pid):
     p = load(pid)
+    running = next((j for j in JOBS.values() if j["kind"] == "behind" and j["project"] == pid
+                    and j["state"] == "running"), None)
+    if running:   # flipping the switch twice must not start a second build
+        return running
 
     def work(prog):
         prog("finding you in the title frames", 0.05)

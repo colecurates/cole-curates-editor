@@ -11,7 +11,7 @@ the same cut doesn't redo them.
 
 Run on a Mac to test:  python -m engine.segment --vision <frames_dir> <masks_dir>
 """
-import hashlib, json, os, shutil, subprocess, sys, tempfile
+import hashlib, json, os, shutil, subprocess, sys, tempfile, threading, time
 from pathlib import Path
 
 from .config import IS_MAC, ROOT, FPS, ffmpeg_bin
@@ -60,10 +60,14 @@ def _extract(src, win, frames):
 
 
 def _to_alpha(masks):
-    """Grey masks -> white PNGs whose alpha is the person (what the canvas and ffmpeg both read)."""
+    """Grey masks -> white PNGs whose alpha is the person (what the canvas and ffmpeg both read).
+    Safe to run twice: files that are already converted are left alone."""
     from PIL import Image, ImageFilter
     for f in sorted(masks.glob("m*.png")):
-        g = Image.open(f).convert("L")
+        im = Image.open(f)
+        if im.mode == "LA" and im.size == (MASK_W, MASK_H):
+            continue
+        g = im.convert("L")
         if g.size != (MASK_W, MASK_H):
             g = g.resize((MASK_W, MASK_H), Image.BILINEAR)
         g = g.filter(ImageFilter.GaussianBlur(0.8))
@@ -72,42 +76,82 @@ def _to_alpha(masks):
         out.save(f, optimize=True)
 
 
+def head_top(masks):
+    """Where the top of Cole's head usually is during the title, in 1920-tall video pixels (None if unclear).
+    Median over the frames, so a hand raised above the head for a moment doesn't move it."""
+    import numpy as np
+    from PIL import Image
+    tops = []
+    for f in sorted(masks.glob("m*.png"))[::3]:
+        a = np.asarray(Image.open(f).getchannel("A")) > 128
+        rows = np.where(a.sum(axis=1) >= 12)[0]
+        if len(rows):
+            tops.append(int(rows[0]))
+    if not tops:
+        return None
+    return int(round(float(np.median(tops)) * 1920 / MASK_H))
+
+
+_LOCKS, _LOCKS_GUARD = {}, threading.Lock()
+
+
+def _lock(pdir):
+    with _LOCKS_GUARD:
+        return _LOCKS.setdefault(str(Path(pdir).resolve()), threading.Lock())
+
+
 def person_masks(pdir, src, timeline, hd, on_progress=None):
-    """Make (or reuse) the masks for the title window. Returns the folder, or None when not possible here."""
+    """Make (or reuse) the masks for the title window. Returns the folder, or None when not possible here.
+    One build per project at a time (a second request waits and reuses it), built in a scratch folder
+    and moved into place only when complete, so a half-made or doubled-up set is never used."""
     d = mask_dir(pdir, timeline, hd)
     if (d / "done").exists():
         return d
     if not available():
         return None
-    # one cut's masks at a time: older ones go
-    root = Path(pdir) / "masks"
-    if root.is_dir():
+    with _lock(pdir):
+        if (d / "done").exists():
+            return d
+        root = Path(pdir) / "masks"
+        root.mkdir(parents=True, exist_ok=True)
+        # one cut's masks at a time: older ones (and any scratch left by a crash) go
         for old in root.iterdir():
             if old != d:
                 shutil.rmtree(old, ignore_errors=True)
-    d.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory() as td:
-        frames = Path(td)
-        n = _extract(src, window(timeline, hd), frames)
-        if not n:
-            return None
-        if on_progress:
-            on_progress(0.15)
-        if IS_MAC:
-            cmd = [sys.executable, "-m", "engine.segment", "--vision", str(frames), str(d)]
-        else:
-            cmd = [os.environ["STUDIO_SEG_PY"], "-m", "engine.segment", "--rembg", str(frames), str(d)]
+        shutil.rmtree(d, ignore_errors=True)
+        tmp = root / f".build-{d.name}"
+        tmp.mkdir()
         try:
-            r = subprocess.run(cmd, cwd=str(ROOT), capture_output=True, text=True, timeout=60 + 6 * n)
-        except subprocess.TimeoutExpired:
-            print("[segment] timed out", file=sys.stderr)
-            return None
-        got = len(list(d.glob("m*.png")))
-        if r.returncode != 0 or got < n * 0.9:
-            print(f"[segment] failed ({r.returncode}, {got}/{n}): {(r.stderr or '').strip()[-800:]}", file=sys.stderr)
-            return None
-    _to_alpha(d)
-    (d / "done").write_text(json.dumps({"frames": got, "fps": FPS, "w": MASK_W, "h": MASK_H}))
+            with tempfile.TemporaryDirectory() as td:
+                frames = Path(td)
+                n = _extract(src, window(timeline, hd), frames)
+                if not n:
+                    return None
+                if on_progress:
+                    on_progress(0.15)
+                if IS_MAC:
+                    cmd = [sys.executable, "-m", "engine.segment", "--vision", str(frames), str(tmp)]
+                else:
+                    cmd = [os.environ["STUDIO_SEG_PY"], "-m", "engine.segment", "--rembg", str(frames), str(tmp)]
+                try:
+                    r = subprocess.run(cmd, cwd=str(ROOT), capture_output=True, text=True, timeout=60 + 6 * n)
+                except subprocess.TimeoutExpired:
+                    print("[segment] timed out", file=sys.stderr)
+                    return None
+                got = len(list(tmp.glob("m*.png")))
+                if r.returncode != 0 or got < n * 0.9:
+                    print(f"[segment] failed ({r.returncode}, {got}/{n}): {(r.stderr or '').strip()[-800:]}",
+                          file=sys.stderr)
+                    return None
+            if on_progress:
+                on_progress(0.9)
+            _to_alpha(tmp)
+            info = {"frames": got, "fps": FPS, "w": MASK_W, "h": MASK_H, "head_y": head_top(tmp),
+                    "v": int(time.time())}
+            (tmp / "done").write_text(json.dumps(info))
+            tmp.rename(d)
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
     if on_progress:
         on_progress(1.0)
     return d
@@ -117,7 +161,15 @@ def info(pdir, timeline, hd):
     d = mask_dir(pdir, timeline, hd)
     if not (d / "done").exists():
         return None
-    return {**json.loads((d / "done").read_text()), "key": d.name}
+    data = json.loads((d / "done").read_text())
+    if "head_y" not in data or "v" not in data:   # masks made before v0.6.4
+        try:
+            data.setdefault("head_y", head_top(d))
+            data.setdefault("v", int((d / "done").stat().st_mtime))
+            (d / "done").write_text(json.dumps(data))
+        except Exception:
+            pass
+    return {**data, "key": d.name}
 
 
 # ---------- child-process backends ----------

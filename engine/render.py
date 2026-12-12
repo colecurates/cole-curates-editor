@@ -138,7 +138,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 
 def build_title_ass(project, style):
     """Only the title (kicker + headline): drawn first when it sits behind Cole."""
-    return ass_header(style) + "\n".join(T.title_events(project.get("hook", {}), style)) + "\n"
+    return ass_header(style) + "\n".join(T.title_events(project.get("hook", {}), style, "back")) + "\n"
 
 
 def build_ass(project, timeline, total, style, include_title=True):
@@ -171,8 +171,8 @@ def build_ass(project, timeline, total, style, include_title=True):
         # the top label stays the whole video; with a hook on screen it comes in as the hook leaves
         t0 = hd if hook.get("text") else 0
         ev.append(r"Dialogue: 2,%s,%s,Topic,,0,0,0,,{\fad(250,0)\blur0.5}%s" % (ts(t0), ts(total), wrap(topic, S.get("topic_font", "TikTok Sans SemiBold"), S.get("topic_size", 58))))
-    if include_title:
-        ev += T.title_events(hook, S)
+    # with the title behind Cole, only its front part (if any) is drawn here, on top of her
+    ev += T.title_events(hook, S, "all" if include_title else "front")
     labels = []
     byid = {s["id"]: s for s in project["sentences"]}
     for c in timeline:
@@ -241,11 +241,13 @@ def render(project, project_dir, out_path, on_progress=None, music=None, music_d
         inputs += ["-framerate", str(FPS), "-i", str(masks / "m%04d.png")]
         (work / "title.ass").write_text(build_title_ass(project, style))
         tpath = (work / "title.ass").as_posix().replace(":", r"\:")
+        tb = T.behind_start(hook, style)
+        pfade = f",fade=t=in:st={tb:.2f}:d={T.BEHIND_FADE}:alpha=1" if tb > 0 else ""
         fc += [f"[v0]split=2[vb][vp]",
                f"[vb]ass='{tpath}':fontsdir='{fonts}'[vt]",
                f"[vp]trim=end={hook_dur:.3f},setpts=PTS-STARTPTS[vpt]",
                f"[{k}:v]format=rgba,alphaextract,scale={W}:{H}:flags=bicubic[mk]",
-               f"[vpt][mk]alphamerge,fade=t=in:st={T.behind_start(hook, style):.2f}:d={T.BEHIND_FADE}:alpha=1[pers]",
+               f"[vpt][mk]alphamerge{pfade}[pers]",
                f"[vt][pers]overlay=0:0:eof_action=pass[vbh]"]
         cur = "vbh"
     accents = []
