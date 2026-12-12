@@ -211,7 +211,7 @@ class Audio:
         next_s (the next word's transcriber start) is often early, so a real pause may begin a little after it.
         Without a real pause, never run past the start of the next word: that would play the next (dropped) line."""
         lim = e + self.REACH if next_s is None else min(e + self.REACH, max(next_s + 0.25, e + 0.15))
-        soft = lim if next_s is None else min(lim, max(next_s + 0.03, e + 0.08))
+        soft = lim if next_s is None else min(lim, max(next_s - 0.02, e + 0.08))
         i0, i1, q = int((e - 0.1) * 100), int(lim * 100), int(self.QUIET * 100)
         i_soft = int(soft * 100)
         runs = [(a, b) for a, b in self._runs(i0, i1 + q) if a < i1]   # a run may continue past the window
@@ -227,7 +227,7 @@ class Audio:
         # speech runs straight on: the softest moment between this word and the next one (the transcriber's
         # word end can be a touch late here, so look slightly before it, but prefer points after it)
         rng = range(int((e - 0.03) * 100), max(i_soft, int((e + 0.04) * 100)) + 1)
-        k = min(rng, key=lambda i: self._e(i / 100) * (1.3 if i < e * 100 else 1.0))
+        k = min(rng, key=lambda i: self._e(i / 100) * (1.1 if i < e * 100 else 1.0))
         return k / 100
 
     def clip_start(self, s, prev_e=None):

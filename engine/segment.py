@@ -125,7 +125,7 @@ def info(pdir, timeline, hd):
 def _vision_dir(in_dir, out_dir):
     import Vision, Quartz
     from Foundation import NSURL
-    req = Vision.VNGeneratePersonSegmentationRequest.alloc().init()
+    req = Vision.VNGeneratePersonSegmentationRequest.alloc().initWithCompletionHandler_(None)   # plain init is unavailable
     req.setQualityLevel_(0)                  # accurate
     req.setOutputPixelFormat_(1278226488)    # kCVPixelFormatType_OneComponent8
     seq = Vision.VNSequenceRequestHandler.alloc().init()
