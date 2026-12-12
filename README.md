@@ -16,6 +16,9 @@ Everything runs on your Mac: videos never leave your computer. The optional AI f
 6. **Words**: fix mishearings ("chat you pt" → "ChatGPT").
 7. **Export** a 1080x1920 MP4 to `~/Movies/Cole Curates Studio/exports`, with edit notes saved next to it.
 
+### New in v0.7: social media manager
+Today (morning to-do list and idea bank), Post (captions for TikTok, Instagram, Facebook, YouTube Shorts and Pinterest, copy and open each upload page), Growth (CSV analytics import, insights, weekly plan), Brand deals (pitch tracker, pitch emails, media kit). Data lives in `social/` and `mediakit/` in the Studio data folder.
+
 ### New in v0.6.6: fonts from Cole's Dec 12 reference videos
 
 - **Caption font** (Look tab): Clean (TikTok Sans), Tight & bold (TikTok Sans Black, letters pulled together),

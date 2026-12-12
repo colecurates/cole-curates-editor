@@ -522,5 +522,312 @@ def put_settings(req: SettingsReq):
     return get_settings()
 
 
+# ---------------------------------------------------------------- social media manager
+from engine import social as S
+from fastapi.responses import HTMLResponse
+
+
+def _key():
+    import os
+    return P.settings().get("anthropic_api_key") or os.environ.get("ANTHROPIC_API_KEY")
+
+
+def _post(pid):
+    try:
+        return S.get_post(pid)
+    except KeyError:
+        raise HTTPException(404, "post not found")
+
+
+@app.get("/api/social/today")
+def social_today():
+    return S.today()
+
+
+@app.post("/api/social/done")
+def social_done(body: dict):
+    return S.mark_done(str(body.get("id", "")), bool(body.get("done", True)))
+
+
+@app.get("/api/social/platforms")
+def social_platforms():
+    return {"platforms": S.PLATFORMS, "order": S.ORDER}
+
+
+@app.get("/api/social/profile")
+def social_profile():
+    return S.profile()
+
+
+@app.put("/api/social/profile")
+def social_profile_save(body: dict):
+    return S.save_profile(body)
+
+
+@app.get("/api/social/ideas")
+def social_ideas():
+    return S.ideas()
+
+
+@app.post("/api/social/ideas")
+def social_idea_add(body: dict):
+    return S.add_idea(body)
+
+
+@app.put("/api/social/ideas/{iid}")
+def social_idea_update(iid: str, body: dict):
+    try:
+        return S.update_idea(iid, body)
+    except KeyError:
+        raise HTTPException(404, "idea not found")
+
+
+@app.delete("/api/social/ideas/{iid}")
+def social_idea_delete(iid: str):
+    S.delete_idea(iid)
+    return {"ok": True}
+
+
+@app.post("/api/social/ideas/generate")
+def social_idea_generate(body: dict):
+    key = _key()
+    count = max(3, min(int(body.get("count", 7)), 12))
+    return P._job("ideas", None, lambda prog: S.generate_ideas(key, count, prog))
+
+
+@app.get("/api/social/posts")
+def social_posts():
+    return S.posts()
+
+
+@app.post("/api/social/posts")
+def social_post_new(body: dict):
+    project = _get(body["project_id"]) if body.get("project_id") else None
+    key = _key() if project else None
+    if key:
+        return P._job("post", None, lambda prog: S.new_post(body, key, project))
+    return {"post": S.new_post(body, None, project)}
+
+
+@app.put("/api/social/posts/{pid}")
+def social_post_update(pid: str, body: dict):
+    _post(pid)
+    return S.update_post(pid, body)
+
+
+@app.delete("/api/social/posts/{pid}")
+def social_post_delete(pid: str):
+    S.delete_post(pid)
+    return {"ok": True}
+
+
+@app.post("/api/social/posts/{pid}/rewrite")
+def social_post_rewrite(pid: str):
+    _need_key()
+    post = _post(pid)
+    project = _get(post["project_id"]) if post.get("project_id") else {"name": post["title"]}
+    key = _key()
+
+    def run(prog):
+        prog("Writing captions", 0.3)
+        kit = {**(project.get("postkit") or {}), "hook": post.get("hook", ""), "caption": post.get("hook") or post["title"]}
+        copy = S.ai_copy(key, post["title"], kit, S._transcript(project), list(post["platforms"]))
+        return S.update_post(pid, {"platforms": {k: v for k, v in copy.items() if k in post["platforms"]}})
+    return P._job("rewrite", None, run)
+
+
+@app.post("/api/social/posts/{pid}/handoff")
+def social_post_handoff(pid: str, body: dict):
+    """Assisted posting: show the video in Finder and open the platform's upload page. The UI copies the caption."""
+    post = _post(pid)
+    plat = body.get("platform")
+    if plat not in S.PLATFORMS:
+        raise HTTPException(400, "unknown platform")
+    url = S.PLATFORMS[plat]["upload"]
+    if IS_MAC:
+        v = Path(post.get("video") or "")
+        if v.exists():
+            subprocess.run(["open", "-R", str(v)])
+        subprocess.run(["open", url])
+    return {"url": url, "video": post.get("video")}
+
+
+@app.get("/api/social/posts/{pid}/video")
+def social_post_video(pid: str):
+    v = Path(_post(pid).get("video") or "").resolve()
+    if EXPORTS_DIR.resolve() not in v.parents or not v.exists():
+        raise HTTPException(404)
+    return FileResponse(v, media_type="video/mp4")
+
+
+@app.put("/api/social/posts/{pid}/stats")
+def social_post_stats(pid: str, body: dict):
+    _post(pid)
+    plat = body.pop("platform", None)
+    if plat not in S.PLATFORMS:
+        raise HTTPException(400, "unknown platform")
+    return S.log_stats(pid, plat, body)
+
+
+@app.put("/api/social/import")
+async def social_import(request: Request, platform: str):
+    raw = await request.body()
+    if len(raw) > 20 * 1024 * 1024:
+        raise HTTPException(413, "That file is over 20 MB.")
+    try:
+        return S.import_csv(raw.decode("utf-8", errors="replace"), platform)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.get("/api/social/insights")
+def social_insights():
+    return S.insights()
+
+
+@app.post("/api/social/coach")
+def social_coach():
+    _need_key()
+    key = _key()
+    return P._job("coach", None, lambda prog: S.coach(key))
+
+
+@app.post("/api/social/mediakit")
+def social_mediakit():
+    out = S.media_kit()
+    if IS_MAC:
+        subprocess.run(["open", str(out)])
+    return {"path": str(out)}
+
+
+@app.get("/api/social/mediakit", response_class=HTMLResponse)
+def social_mediakit_view():
+    return S.media_kit().read_text()
+
+
+@app.post("/api/social/pitch")
+def social_pitch(body: dict):
+    key = _key()
+    brand_name, about, idea = body.get("brand", "").strip(), body.get("about", ""), body.get("idea", "")
+    if not brand_name:
+        raise HTTPException(400, "Which brand?")
+    if key:
+        return P._job("pitch", None, lambda prog: S.pitch_email(key, brand_name, about, idea))
+    return {"pitch": S.pitch_email(None, brand_name, about, idea)}
+
+
+# ---------------------------------------------------------------- connected accounts (Meta: Instagram + Facebook)
+from engine import meta as M
+
+
+@app.on_event("startup")
+def _social_scheduler():
+    S.start_scheduler()
+
+
+def _meta(fn, *a, **kw):
+    try:
+        return fn(*a, **kw)
+    except M.MetaError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.get("/api/connect/meta")
+def meta_status():
+    return M.status()
+
+
+@app.post("/api/connect/meta")
+def meta_connect(body: dict):
+    return _meta(M.connect, body.get("app_id"), body.get("app_secret"), body.get("token"), body.get("page_id"))
+
+
+@app.delete("/api/connect/meta")
+def meta_disconnect():
+    return M.disconnect()
+
+
+@app.post("/api/connect/meta/sync")
+def meta_sync():
+    _meta(M._need, "fb")
+    return P._job("sync", None, lambda prog: M.sync(prog))
+
+
+@app.post("/api/social/posts/{pid}/publish")
+def social_publish(pid: str, body: dict):
+    post = _post(pid)
+    plat = body.get("platform")
+    if plat not in S.DIRECT:
+        raise HTTPException(400, "That platform can't post from Studio yet.")
+    if plat not in post["platforms"]:
+        raise HTTPException(400, "This post has no version for that platform.")
+    if plat == "youtube":
+        _yt(YT._token)
+    else:
+        _meta(M._need, "ig" if plat == "instagram" else "fb")
+    return P._job("publish", None, lambda prog: S.publish_direct(pid, plat, prog))
+
+
+# ---------------------------------------------------------------- YouTube
+from engine import youtube as YT
+from fastapi.responses import HTMLResponse as _HTML
+
+
+def _yt(fn, *a, **kw):
+    try:
+        return fn(*a, **kw)
+    except YT.YTError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.get("/api/connect/youtube")
+def yt_status():
+    return YT.status()
+
+
+@app.post("/api/connect/youtube/client")
+def yt_client(body: dict):
+    return _yt(YT.set_client, body.get("json"), body.get("client_id"), body.get("client_secret"))
+
+
+@app.post("/api/connect/youtube/start")
+def yt_start(request: Request):
+    port = request.url.port or 80
+    url = _yt(YT.auth_url, f"http://127.0.0.1:{port}/api/connect/youtube/callback")
+    if IS_MAC:
+        subprocess.run(["open", url])
+    return {"url": url}
+
+
+@app.get("/api/connect/youtube/callback", response_class=_HTML)
+def yt_callback(code: str = "", state: str = "", error: str = ""):
+    def page(title, msg):
+        return (f"<html><body style='font-family:-apple-system,sans-serif;background:#08131f;color:#e8f6f3;display:grid;"
+                f"place-items:center;height:100vh;margin:0'><div style='max-width:460px;text-align:center'><h2>{title}</h2>"
+                f"<p style='opacity:.8'>{msg}</p></div></body></html>")
+    if error:
+        return page("YouTube wasn't connected", f"Google said: {error}. Close this tab and try again in Studio.")
+    try:
+        st = YT.finish(code, state)
+    except YT.YTError as e:
+        return page("YouTube wasn't connected", str(e))
+    try:
+        P._job("sync", None, lambda prog: YT.sync(prog))
+    except Exception:
+        pass
+    return page("YouTube is connected", f"Channel: {st.get('channel_title')}. You can close this tab and go back to Studio.")
+
+
+@app.delete("/api/connect/youtube")
+def yt_disconnect():
+    return YT.disconnect()
+
+
+@app.post("/api/connect/youtube/sync")
+def yt_sync():
+    _yt(YT._token)
+    return P._job("sync", None, lambda prog: YT.sync(prog))
+
+
 if UI_DIST.exists():
     app.mount("/", StaticFiles(directory=UI_DIST, html=True), name="ui")

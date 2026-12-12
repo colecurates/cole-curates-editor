@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react"
-import { KeyRound, ArrowLeft, Brain, Clapperboard, Film, MapPin } from "lucide-react"
+import { KeyRound, ArrowLeft, Brain, Clapperboard, Film, MapPin, Sun, Send, TrendingUp } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { TooltipProvider } from "@/components/ui/tooltip"
@@ -9,6 +9,9 @@ import Editor from "@/screens/Editor"
 import ScriptCoach from "@/screens/ScriptCoach"
 import Brand from "@/screens/Brand"
 import Trips from "@/screens/Trips"
+import Today from "@/screens/Today"
+import Posts from "@/screens/Posts"
+import Growth from "@/screens/Growth"
 import { cn } from "@/lib/utils"
 
 export type Look = { logo: "chrome" | "vector" | "sculpted"; title: "chrome3d" | "script" | "rounded" }
@@ -72,16 +75,22 @@ function Settings({ onClose, look, setLook }: { onClose: () => void; look: Look;
   )
 }
 
-type Route = { screen: "home" } | { screen: "project"; id: string } | { screen: "script" } | { screen: "brand" } | { screen: "trips" }
+type Route = { screen: "today" } | { screen: "home" } | { screen: "project"; id: string } | { screen: "script" } | { screen: "brand" } | { screen: "trips" }
+  | { screen: "post"; id?: string } | { screen: "growth"; tab: "numbers" | "deals" | "setup" }
 
 function parse(): Route {
   const h = window.location.hash
   const m = h.match(/^#\/p\/(.+)$/)
   if (m) return { screen: "project", id: m[1] }
+  const pm = h.match(/^#\/post(?:\/(.+))?$/)
+  if (pm) return { screen: "post", id: pm[1] }
+  const gm = h.match(/^#\/growth(?:\/(deals|setup))?$/)
+  if (gm) return { screen: "growth", tab: (gm[1] as "deals" | "setup") ?? "numbers" }
+  if (h === "#/projects") return { screen: "home" }
   if (h === "#/script") return { screen: "script" }
   if (h === "#/brand") return { screen: "brand" }
   if (h === "#/trips") return { screen: "trips" }
-  return { screen: "home" }
+  return { screen: "today" }
 }
 
 export default function App() {
@@ -92,7 +101,10 @@ export default function App() {
   const [look, setLookState] = useState<Look>(loadLook())
   const setLook = (l: Look) => { localStorage.setItem("cc_header2", JSON.stringify(l)); setLookState(l) }
   const nav = [
-    { hash: "", label: "Projects", icon: Film, active: route.screen === "home" || route.screen === "project" },
+    { hash: "", label: "Today", icon: Sun, active: route.screen === "today" },
+    { hash: "#/projects", label: "Edit", icon: Film, active: route.screen === "home" || route.screen === "project" },
+    { hash: "#/post", label: "Post", icon: Send, active: route.screen === "post" },
+    { hash: "#/growth", label: "Growth", icon: TrendingUp, active: route.screen === "growth" },
     { hash: "#/trips", label: "Trip shots", icon: MapPin, active: route.screen === "trips" },
     { hash: "#/script", label: "Script coach", icon: Clapperboard, active: route.screen === "script" },
     { hash: "#/brand", label: "Brand", icon: Brain, active: route.screen === "brand" },
@@ -102,7 +114,7 @@ export default function App() {
       <div className="flex h-full flex-col">
         <header className="flex h-[72px] shrink-0 items-center gap-4 border-b border-border/60 px-6">
           {route.screen === "project" && (
-            <Button size="icon" variant="ghost" onClick={() => go("")} aria-label="Back to projects">
+            <Button size="icon" variant="ghost" onClick={() => go("#/projects")} aria-label="Back to projects">
               <ArrowLeft />
             </Button>
           )}
@@ -111,12 +123,12 @@ export default function App() {
             <img src={TITLES[look.title]} alt="Cole Curates" draggable={false}
               className={cn("w-auto shrink-0 select-none drop-shadow-[0_3px_5px_rgba(0,0,0,0.5)]", look.title === "rounded" ? "h-8" : "h-11")} />
             <span className="chrome-3d mb-1 text-[15px] font-black leading-none tracking-[0.32em]">STUDIO</span>
-            <span className="mb-1 text-[10px] font-medium tracking-wider text-muted-foreground">v0.6.6</span>
+            <span className="mb-1 text-[10px] font-medium tracking-wider text-muted-foreground">v0.7</span>
           </div>
-          <nav className="ml-10 flex gap-1.5">
+          <nav className="ml-6 flex gap-1">
             {nav.map((n) => (
               <button key={n.label} onClick={() => go(n.hash)}
-                className={cn("flex items-center gap-1.5 rounded-full px-3 py-1.5 text-sm transition",
+                className={cn("flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-1.5 text-sm transition",
                   n.active ? "bg-[var(--seafoam)]/15 text-foreground" : "text-muted-foreground hover:text-foreground")}>
                 <n.icon className="size-4" /> {n.label}
               </button>
@@ -127,6 +139,9 @@ export default function App() {
         </header>
         <main className="min-h-0 flex-1">
           {route.screen === "project" && <Editor id={route.id} />}
+          {route.screen === "today" && <Today go={go} />}
+          {route.screen === "post" && <Posts id={route.id} go={go} />}
+          {route.screen === "growth" && <Growth tab={route.tab} go={go} />}
           {route.screen === "home" && <Home onOpen={(id) => go(`#/p/${id}`)} />}
           {route.screen === "script" && <ScriptCoach />}
           {route.screen === "brand" && <Brand />}
