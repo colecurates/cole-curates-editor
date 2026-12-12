@@ -474,7 +474,9 @@ function ConnectYouTube({ onSynced }: { onSynced: () => void }) {
           <Button size="sm" variant={st?.has_client ? "ghost" : "default"} onClick={loadJson}><Upload /> {st?.has_client ? "Client file loaded · replace" : "Load the client JSON file"}</Button>
         </li>
         <li>
-          <Button size="sm" disabled={!st?.has_client || waiting} onClick={start}><Link2 /> {waiting ? "Finish signing in in your browser…" : "Connect YouTube"}</Button>
+          <Button size="sm" disabled={!st?.has_client} onClick={start}><Link2 /> {waiting ? "Open the Google sign-in again" : "Connect YouTube"}</Button>
+          {waiting && <button className="ml-2 text-xs text-[var(--seafoam)]" onClick={() => setWaiting(false)}>start over</button>}
+          {waiting && <span className="mt-1 block text-xs">Waiting for you to finish in the browser. If Google showed an error, click the button again.</span>}
           <span className="ml-2 text-xs">Sign in with the Google account that owns your channel. If Google warns the app isn't verified, click Advanced → Go to Cole Curates Studio.</span>
         </li>
       </ol>
