@@ -125,7 +125,7 @@ ScaledBorderAndShadow: yes
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Cap,{S['caption_font']},{S['caption_size']},{ass_color(S['caption_color'])},&H00FFFFFF,&H00000000,&H9C000000,0,0,0,0,100,100,0,0,1,0,2,5,0,0,0,1
+Style: Cap,{S['caption_font']},{S['caption_size']},{ass_color(S['caption_color'])},&H00FFFFFF,&H00000000,&H9C000000,0,0,0,0,100,100,{S.get('caption_spacing', 0)},0,1,0,2,5,0,0,0,1
 Style: Kicker,{S['kicker_font']},{S['kicker_size']},{ass_color(S['kicker_color'])},&H00FFFFFF,&H00000000,&H9C000000,0,0,0,0,100,100,0,0,1,0,2,8,60,60,{S['hook_y']},1
 Style: Hook,{S['hook_font']},{S['hook_size']},{ass_color(S['hook_color'])},&H00FFFFFF,&H00000000,&H9C000000,0,0,0,0,100,100,0,0,1,0,2,8,70,70,{S['hook_y'] + S['kicker_size'] + 16},1
 Style: Label,{S['caption_font']},{S['label_size']},&H00FFFFFF,&H00FFFFFF,&H00000000,&H9C000000,0,0,0,0,100,100,0,0,1,0,2,8,60,60,{S['label_y']},1

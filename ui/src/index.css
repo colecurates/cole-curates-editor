@@ -349,6 +349,11 @@ body { background: radial-gradient(1200px 600px at 10% -10%, #0f3a4a55, transpar
 @font-face { font-family: "TikTok Sans Bold Slant"; src: url("/fonts/TikTokSans-BoldSlant.ttf"); }
 @font-face { font-family: "Instrument Serif"; src: url("/fonts/InstrumentSerif-Italic.ttf"); font-style: italic; }
 @font-face { font-family: "Pacifico"; src: url("/fonts/Pacifico-Regular.ttf"); }
+@font-face { font-family: "Instrument Serif"; src: url("/fonts/InstrumentSerif-Regular.ttf"); font-style: normal; }
+@font-face { font-family: "Pinyon Script"; src: url("/fonts/PinyonScript-Regular.ttf"); }
+@font-face { font-family: "Imperial Script"; src: url("/fonts/ImperialScript-Regular.ttf"); }
+@font-face { font-family: "Montserrat ExtraBold"; src: url("/fonts/Montserrat-ExtraBold.ttf"); }
+@font-face { font-family: "DynaPuff Bold"; src: url("/fonts/DynaPuff-Bold.ttf"); }
 @font-face { font-family: "Inter Cap"; src: url("/fonts/Inter-SemiBold.otf"); }
 @font-face { font-family: "Inter Kicker"; src: url("/fonts/Inter-BoldItalic.otf"); }
 .chrome-text { background: linear-gradient(100deg,#9fb6c4 0%,#ffffff 18%,#5d7486 34%,#e6f6ff 48%,#3f5566 64%,#c9e8f2 80%,#6c8496 100%); -webkit-background-clip: text; background-clip: text; color: transparent; }

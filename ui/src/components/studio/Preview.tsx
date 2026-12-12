@@ -258,6 +258,7 @@ export default function Preview({ project, words }: { project: Project; words: W
             <span style={{
               fontFamily: (st.caption_font as string) ?? "TikTok Sans SemiBold", fontSize: fpx((st.caption_font as string) ?? "TikTok Sans SemiBold", st.caption_size, K) * (pop ? (st.pop_scale ?? 118) / 100 : 1),
               color: pop ? st.pop_color : st.caption_color, textShadow: "0 2px 5px #0007",
+              letterSpacing: Number(st.caption_spacing ?? 0) * K,
             }}>{word}</span>
           </div>
         )}
