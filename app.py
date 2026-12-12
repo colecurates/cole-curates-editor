@@ -26,7 +26,30 @@ class Bridge:
         return res[0] if res else None
 
 
+def already_running():
+    """Only one Studio at a time: two copies would edit the same projects and could both auto-post."""
+    import fcntl
+    from engine.config import DATA_DIR
+    fh = open(DATA_DIR / ".studio-app.lock", "w")
+    try:
+        fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        fh.close()
+        return None
+    return fh
+
+
 def main():
+    lock = already_running()
+    if lock is None:
+        if sys.platform == "darwin":
+            import subprocess
+            subprocess.run(["osascript", "-e", 'display dialog "Cole Curates Studio is already open. Switch to it from the Dock '
+                            '(or quit it with Cmd+Q first if you meant to restart it)." buttons {"OK"} default button "OK" '
+                            'with title "Cole Curates Studio"'])
+        else:
+            print("Cole Curates Studio is already running.")
+        return
     port = free_port()
     from server import app
     t = threading.Thread(target=lambda: uvicorn.run(app, host="127.0.0.1", port=port, log_level="warning"), daemon=True)

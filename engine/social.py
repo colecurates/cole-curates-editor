@@ -907,6 +907,8 @@ def publish_direct(pid, platform, prog=lambda *a: None):
         raise ValueError(f"This post has no {PLATFORMS[platform]['label']} version.")
     if ent.get("status") == "posted":
         return post
+    if ent.get("status") == "publishing":
+        raise ValueError(f"This is already being posted to {PLATFORMS[platform]['label']}. Give it a minute.")
     cap = ent.get("caption", "")
     update_post(pid, {"platforms": {platform: {"status": "publishing", "error": ""}}})
     try:
@@ -940,6 +942,16 @@ def start_scheduler():
     if _SCHED["started"]:
         return
     _SCHED["started"] = True
+    # one auto-poster per Mac, even if two Studio windows are open, so nothing posts twice
+    import fcntl
+    SOCIAL_DIR.mkdir(parents=True, exist_ok=True)
+    fh = open(SOCIAL_DIR / ".scheduler.lock", "w")
+    try:
+        fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        fh.close()
+        return
+    _SCHED["lock"] = fh
 
     def loop():
         from . import meta
