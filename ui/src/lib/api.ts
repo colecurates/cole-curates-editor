@@ -30,6 +30,7 @@ export interface Card {
   frame?: CardFrame
   tilt?: number | null
   anim?: CardAnim | null
+  motion?: "float" | "still"
   cut?: string | null
   original?: string | null
   w?: number
@@ -74,8 +75,16 @@ export interface Style {
   topic_y?: number
   topic_color?: string
   preset?: string
+  cta_on?: boolean
+  cta_follow?: string
+  cta_comment?: string
+  cta_dur?: number
   [k: string]: unknown
 }
+
+export type TitleStyle = "clean" | "mixed" | "flap"
+export interface PostKit { caption: string; hashtags: string[]; comment_prompt: string; follow_line: string; source: "ai" | "template"; note?: string }
+export interface BehindStatus { available: boolean; ready: boolean; frames?: number; fps?: number; key?: string }
 
 export interface Project {
   id: string
@@ -85,10 +94,11 @@ export interface Project {
   duration: number
   sentences: Sentence[]
   order: string[]
-  hook: { kicker: string; text: string; dur: number }
+  hook: { kicker: string; text: string; dur: number; style?: TitleStyle; behind?: boolean }
+  postkit?: PostKit
   style: Style
   fixes: [string, string][]
-  exports: { path: string; time: number; duration: number; cuts: number }[]
+  exports: { path: string; time: number; duration: number; cuts: number; cover?: string | null; kit_file?: string; behind?: boolean }[]
   ai_notes?: string
   cards?: Card[]
   card_ideas?: { sid: string; idea: string }[]
@@ -172,6 +182,11 @@ export const api = {
   proxyUrl: (id: string) => `/api/projects/${id}/proxy`,
   thumbUrl: (id: string) => `/api/projects/${id}/thumb`,
   exportUrl: (path: string) => `/api/exports/file?path=${encodeURIComponent(path)}`,
+  coverUrl: (path: string) => `/api/exports/cover?path=${encodeURIComponent(path)}`,
+  postkit: (id: string) => j<PostKit>(fetch(`/api/projects/${id}/postkit`, json("POST", {}))),
+  behind: (id: string) => j<BehindStatus>(fetch(`/api/projects/${id}/behind`)),
+  prepareBehind: (id: string) => j<Job>(fetch(`/api/projects/${id}/behind`, json("POST", {}))),
+  maskUrl: (id: string, key: string, n: number) => `/api/projects/${id}/masks/${key}/m${String(n).padStart(4, "0")}.png`,
 }
 
 export type TripKind = "arrival" | "detail" | "reaction"

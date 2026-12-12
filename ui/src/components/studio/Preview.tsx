@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react"
 import { Pause, Play, RotateCcw } from "lucide-react"
-import { api, cardAnim, cardTilt, CARD_DEFAULTS, CUTOUT_DEFAULTS, fmt, isCutout, isNumberWord, type Card, type Clip, type Project, type Word } from "@/lib/api"
+import { api, cardAnim, cardTilt, CARD_DEFAULTS, CUTOUT_DEFAULTS, fmt, isCutout, isNumberWord, type BehindStatus, type Card, type Clip, type Project, type Word } from "@/lib/api"
+import TitleOverlay, { fpx } from "./Titles"
 
 const PW = 380 // preview width in px (output is 1080 wide)
 const K = PW / 1080
@@ -151,6 +152,55 @@ export default function Preview({ project, words }: { project: Project; words: W
     return [{ c, s0, e0 }]
   })
 
+  // "text behind me": person masks for the title window (made on the Mac), drawn over the title on a canvas
+  const behindOn = !!project.hook.behind && !!project.hook.text
+  const [behind, setBehind] = useState<BehindStatus | null>(null)
+  const masks = useRef<HTMLImageElement[]>([])
+  const canvasRef = useRef<HTMLCanvasElement>(null)
+  const preparing = useRef(false)
+  useEffect(() => {
+    if (!behindOn) return
+    let alive = true
+    const check = async (tries: number): Promise<void> => {
+      const b = await api.behind(project.id).catch(() => null)
+      if (!alive || !b) return
+      setBehind(b)
+      if (b.ready && b.key && b.frames) {
+        masks.current = Array.from({ length: b.frames }, (_, i) => { const im = new Image(); im.src = api.maskUrl(project.id, b.key!, i + 1); return im })
+      } else if (b.available && !preparing.current && tries > 0) {
+        preparing.current = true
+        const j = await api.prepareBehind(project.id).catch(() => null)
+        if (j) { for (let n = 0; n < 120 && alive; n++) { await new Promise((r) => setTimeout(r, 1000)); const s = await api.job(j.id).catch(() => null); if (!s || s.state !== "running") break } }
+        preparing.current = false
+        if (alive) return check(tries - 1)
+      }
+    }
+    const t = setTimeout(() => { check(1) }, 1200)   // wait for the cut and the saved project to settle
+    return () => { alive = false; clearTimeout(t) }
+  }, [behindOn, project.id, project.hook.dur, clips]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    const cv = canvasRef.current, v = vids[actRef.current].current
+    if (!cv || !v || !behind?.ready || !masks.current.length || !showHook) return
+    const dpr = window.devicePixelRatio || 1
+    const w = Math.round(PW * dpr), h = Math.round(PW * 16 / 9 * dpr)
+    if (cv.width !== w) { cv.width = w; cv.height = h }
+    const c = cv.getContext("2d")
+    const m = masks.current[Math.min(masks.current.length - 1, Math.floor(outT * (behind.fps ?? 30)))]
+    if (!c || !m?.complete || !m.naturalWidth) return
+    c.globalCompositeOperation = "source-over"
+    c.clearRect(0, 0, w, h)
+    c.drawImage(v, 0, 0, w, h)
+    c.globalCompositeOperation = "destination-in"
+    c.drawImage(m, 0, 0, w, h)
+  })
+
+  // end-of-video buttons
+  const ctaDur = Number(st.cta_dur ?? 3.4)
+  const ctas = !st.cta_on || total < 6 ? [] : ([
+    st.cta_follow?.trim() ? { kind: "follow" as const, text: st.cta_follow.trim(), s0: total - 0.12 - ctaDur, e0: total - 0.12, y: 1270 } : null,
+    st.cta_comment?.trim() ? { kind: "comment" as const, text: st.cta_comment.trim(), s0: total - 0.12 - ctaDur + 0.6, e0: total - 0.12, y: 1420 } : null,
+  ].filter(Boolean) as { kind: "follow" | "comment"; text: string; s0: number; e0: number; y: number }[])
+
   return (
     <section className="flex min-h-0 flex-col items-center justify-center gap-4 px-8">
       <div className="relative overflow-hidden rounded-[28px] border border-border bg-black shadow-[0_0_80px_-20px_var(--seafoam)]"
@@ -161,35 +211,31 @@ export default function Preview({ project, words }: { project: Project; words: W
         ))}
         {!!st.topic && !showHook && (
           <div className="pointer-events-none absolute inset-x-0 text-center" style={{ top: ((st.topic_y as number) ?? 230) * K }}>
-            <span style={{ fontFamily: (st.topic_font as string) ?? "TikTok Sans SemiBold", fontSize: ((st.topic_size as number) ?? 58) * K, color: (st.topic_color as string) ?? "#fff", textShadow: "0 2px 5px #0007" }}>{st.topic}</span>
+            <span style={{ fontFamily: (st.topic_font as string) ?? "TikTok Sans SemiBold", fontSize: fpx((st.topic_font as string) ?? "TikTok Sans SemiBold", (st.topic_size as number) ?? 58, K), color: (st.topic_color as string) ?? "#fff", textShadow: "0 2px 5px #0007" }}>{st.topic}</span>
           </div>
         )}
-        {showHook && (
-          <div className="pointer-events-none absolute inset-x-0 text-center" style={{ top: st.hook_y * K }}>
-            {project.hook.kicker && (
-              <div style={{ fontFamily: (st.kicker_font as string) ?? "TikTok Sans Bold Slant", fontSize: (st.kicker_size as number ?? 50) * K, color: st.kicker_color, textShadow: "0 2px 6px #0008" }}>
-                {project.hook.kicker}
-              </div>
-            )}
-            <div className="whitespace-pre-line leading-[1.08]" style={{ fontFamily: (st.hook_font as string) ?? "TikTok Sans Bold", fontSize: st.hook_size * K, color: "#fff", textShadow: "0 2px 5px #0007", padding: `0 ${70 * K}px` }}>
-              {project.hook.text}
-            </div>
-            {st.accents && <img src="/star4.png" className="absolute animate-pulse" style={{ width: 90 * K, right: 70 * K, top: 30 * K }} />}
-          </div>
-        )}
+        {showHook && <TitleOverlay hook={project.hook} st={st} t={outT} k={K} />}
+        {showHook && behindOn && <canvas ref={canvasRef} className="pointer-events-none absolute inset-0 h-full w-full" />}
+        {showHook && st.accents && <img src="/star4.png" className="pointer-events-none absolute animate-pulse" style={{ width: 90 * K, right: 70 * K, top: (st.hook_y + 30) * K }} />}
         {label && !showHook && (
           <div className="pointer-events-none absolute inset-x-0 text-center" style={{ top: (st.label_y as number ?? 150) * K }}>
             {st.accents && <img src="/star4.png" className="mx-auto" style={{ width: 50 * K, marginBottom: 4 }} />}
-            <span style={{ fontFamily: (st.caption_font as string) ?? "TikTok Sans SemiBold", fontSize: (st.label_size as number ?? 46) * K, color: "#fff", textShadow: "0 2px 5px #0007" }}>{label}</span>
+            <span style={{ fontFamily: (st.caption_font as string) ?? "TikTok Sans SemiBold", fontSize: fpx((st.caption_font as string) ?? "TikTok Sans SemiBold", (st.label_size as number) ?? 46, K), color: "#fff", textShadow: "0 2px 5px #0007" }}>{label}</span>
           </div>
         )}
         {liveCards.map(({ c, s0, e0 }) => <PreviewCard key={c.id} card={c} pid={project.id} t={outT} s0={s0} e0={e0} />)}
         {word && (
           <div className="pointer-events-none absolute inset-x-0 -translate-y-1/2 text-center" style={{ top: st.caption_y * K }}>
             <span style={{
-              fontFamily: (st.caption_font as string) ?? "TikTok Sans SemiBold", fontSize: st.caption_size * K * (pop ? (st.pop_scale ?? 118) / 100 : 1),
+              fontFamily: (st.caption_font as string) ?? "TikTok Sans SemiBold", fontSize: fpx((st.caption_font as string) ?? "TikTok Sans SemiBold", st.caption_size, K) * (pop ? (st.pop_scale ?? 118) / 100 : 1),
               color: pop ? st.pop_color : st.caption_color, textShadow: "0 2px 5px #0007",
             }}>{word}</span>
+          </div>
+        )}
+        {ctas.map((c) => <PreviewCta key={c.kind} {...c} t={outT} />)}
+        {behindOn && !behind?.ready && !!project.hook.text && (
+          <div className="pointer-events-none absolute left-3 top-3 rounded-full bg-black/60 px-2.5 py-1 text-[10px] text-white/90">
+            {behind && !behind.available ? "text behind you works in the Mac app" : "finding you for the title…"}
           </div>
         )}
       </div>
@@ -228,8 +274,10 @@ function PreviewCard({ card, pid, t, s0, e0 }: { card: Card; pid: string; t: num
     const u = Math.min(1, Math.max(0, (t - s0) / 0.24))
     const back = 1 + 2.70158 * Math.pow(u - 1, 3) + 1.70158 * Math.pow(u - 1, 2)
     const sc = 0.45 + 0.55 * back
-    const bob = 4 * K * Math.sin(t * 1.8)
-    transform = `translate(0, calc(-50% + ${bob}px)) scale(${sc}) rotate(${cardTilt(card)}deg)`
+    const still = card.motion === "still"
+    const bob = still ? 4 * K * Math.sin(t * 1.8) : 9 * K * Math.sin((2 * Math.PI * (t - s0)) / 2.2)
+    const sway = still ? 0 : 2.86 * Math.sin((2 * Math.PI * (t - s0)) / 2.8)
+    transform = `translate(0, calc(-50% + ${bob}px)) scale(${sc}) rotate(${cardTilt(card) + sway}deg)`
     opacity = Math.min(1, (e0 - t) / 0.2)
   } else {
     const ease = Math.pow(1 - Math.min(1, Math.max(0, (t - s0) / 0.38)), 3)
@@ -247,6 +295,37 @@ function PreviewCard({ card, pid, t, s0, e0 }: { card: Card; pid: string; t: num
           <img src={api.mediaUrl(pid, card.file)} className="block w-full" style={{ borderRadius: Math.max(8, 30 - 10) * K, maxHeight: 620 * K, objectFit: "cover" }} />
         </div>
       )}
+    </div>
+  )
+}
+
+/** The follow pill and comment bubble, drawn like the exported ones (engine/cta.py), same pop and float. */
+function PreviewCta({ kind, text, s0, e0, y, t }: { kind: "follow" | "comment"; text: string; s0: number; e0: number; y: number; t: number }) {
+  if (t < s0 || t > e0) return null
+  const u = Math.min(1, Math.max(0, (t - s0) / 0.24))
+  const sc = 0.45 + 0.55 * (1 + 2.70158 * Math.pow(u - 1, 3) + 1.70158 * Math.pow(u - 1, 2))
+  const bob = 9 * K * Math.sin((2 * Math.PI * (t - s0)) / 2.2)
+  const sway = 2.86 * Math.sin((2 * Math.PI * (t - s0)) / 2.8)
+  const op = Math.min(1, (e0 - t) / 0.2)
+  const box: React.CSSProperties = {
+    position: "absolute", left: "50%", top: y * K, transform: `translate(-50%, calc(-50% + ${bob}px)) scale(${sc}) rotate(${sway}deg)`,
+    opacity: Math.max(0, op), background: "#fff", color: "#111418", boxShadow: "0 10px 14px #0006", whiteSpace: kind === "follow" ? "nowrap" : "normal",
+  }
+  if (kind === "follow") {
+    return (
+      <div className="pointer-events-none flex items-center" style={{ ...box, height: 104 * K, borderRadius: 52 * K, padding: `0 ${40 * K}px 0 ${14 * K}px`, gap: 22 * K }}>
+        <span className="flex items-center justify-center rounded-full" style={{ width: 76 * K, height: 76 * K, background: "#FF6F61", color: "#fff", fontSize: 54 * K, lineHeight: 1, fontWeight: 700 }}>+</span>
+        <span style={{ fontFamily: "TikTok Sans Bold", fontSize: 44 * K }}>{text}</span>
+      </div>
+    )
+  }
+  return (
+    <div className="pointer-events-none flex items-center" style={{ ...box, width: "max-content", maxWidth: (26 + 64 + 22 + 640 + 34) * K, borderRadius: 34 * K, padding: `${20 * K}px ${34 * K}px ${20 * K}px ${26 * K}px`, gap: 22 * K }}>
+      <span className="absolute" style={{ left: 46 * K, bottom: -20 * K, width: 0, height: 0, borderLeft: `${6 * K}px solid transparent`, borderRight: `${38 * K}px solid transparent`, borderTop: `${22 * K}px solid #fff` }} />
+      <span className="flex shrink-0 items-center justify-center rounded-full" style={{ width: 64 * K, height: 64 * K, background: "#62E8C4" }}>
+        <span style={{ width: 40 * K, height: 26 * K, borderRadius: 9 * K, background: "#fff", display: "block" }} />
+      </span>
+      <span style={{ fontFamily: "TikTok Sans SemiBold", fontSize: 40 * K, lineHeight: 1.3 }}>{text}</span>
     </div>
   )
 }

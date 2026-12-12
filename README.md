@@ -16,6 +16,26 @@ Everything runs on your Mac: videos never leave your computer. The optional AI f
 6. **Words**: fix mishearings ("chat you pt" → "ChatGPT").
 7. **Export** a 1080x1920 MP4 to `~/Movies/Cole Curates Studio/exports`, with edit notes saved next to it.
 
+### New in v0.6
+
+- **Title styles** (Look tab): *Clean*, *Mixed fonts* (bold sans, serif italic and script in one title, words pop in one
+  by one; put \*stars\* around the words you want fancy) and *Departure board* (a split-flap board whose tiles flip
+  through letters and land on your title).
+- **Title behind me**: you stand in front of the words. Your Mac finds you in each title frame with Apple's own person
+  segmentation (the Portrait-mode tech), on the computer, nothing uploaded. Works in the preview and the export.
+- **End buttons**: a "follow" pill and a comment-prompt bubble pop in over the last few seconds.
+  "Write them from my video" fills them in.
+- **Post kit** with every export: caption, hashtags, a comment prompt to pin, and a cover image, with copy buttons in
+  the Export tab and a `post kit.txt` next to the video. Claude writes it when your key works; a built-in version
+  fills in otherwise, so it never blocks a post.
+- **Graphics move**: cut-outs sway and bob gently after they pop in (set any card to "Stays still").
+- **17 new chrome stickers**: words (omg, booked!, free, POV, part 2, wait for it, obsessed, bestie, budget, SOLD OUT)
+  and shapes (heart, star, sparkle, flower, lightning, sun, cloud).
+- **Preview matches the export size**: preview text was about a third bigger than the real video. Fixed.
+- **Cuts**: when there's no pause between a kept line and a dropped one, the cut no longer runs into the dropped line.
+
+Fonts: Instrument Serif (OFL) joins TikTok Sans and Pacifico.
+
 ### New in v0.5
 
 - **Cut-offs fixed at the root**: v0.4 still cut on the transcriber's word times, which usually end a word about

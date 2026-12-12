@@ -5,6 +5,9 @@ from .config import ffmpeg_bin, video_encoder_args, FONTS, STICKERS, W, H, FPS
 from .media import run_with_progress
 from .story import plan_clips, Audio
 from . import cards as C
+from . import titles as T
+from .titles import wrap
+from . import segment, cta as CTA
 
 DEFAULT_STYLE = {
     "preset": "emo_beach",
@@ -78,38 +81,6 @@ def is_number_word(t):
     return bool(_NUM.search(t.strip()))
 
 
-_FONT_FILES = {"TikTok Sans Medium": "TikTokSans-Medium.ttf", "TikTok Sans SemiBold": "TikTokSans-SemiBold.ttf",
-               "TikTok Sans Bold": "TikTokSans-Bold.ttf", "TikTok Sans Black": "TikTokSans-Black.ttf",
-               "TikTok Sans Bold Slant": "TikTokSans-BoldSlant.ttf"}
-
-
-def wrap(text, font_name, size, max_w=W - 140):
-    """Break text into balanced lines that fit max_w pixels (libass is told not to wrap on its own)."""
-    from PIL import ImageFont
-    text = (text or "").replace("{", "(").replace("}", ")")
-    f = FONTS / _FONT_FILES.get(font_name, "TikTokSans-SemiBold.ttf")
-    try:
-        font = ImageFont.truetype(str(f), int(size))
-    except OSError:
-        return text.replace("\n", r"\N")
-    out = []
-    for para in text.split("\n"):
-        words, lines, cur = para.split(), [], ""
-        for w_ in words:
-            trial = (cur + " " + w_).strip()
-            if cur and font.getlength(trial) > max_w:
-                lines.append(cur); cur = w_
-            else:
-                cur = trial
-        if cur:
-            lines.append(cur)
-        # balance two lines so the last one isn't a lonely word
-        if len(lines) == 2 and len(lines[1].split()) == 1 and len(lines[0].split()) > 2:
-            a = lines[0].split(); lines = [" ".join(a[:-1]), a[-1] + " " + lines[1]]
-        out.extend(lines)
-    return r"\N".join(out)
-
-
 def sentence_out_times(project, timeline):
     """When each kept sentence starts in the finished video."""
     byid = {s["id"]: s for s in project["sentences"]}
@@ -144,11 +115,8 @@ def apply_fixes(tokens, fixes):
     return tokens
 
 
-def build_ass(project, timeline, total, style):
-    words = project["transcript"]["words"]
-    hook = project.get("hook", {})
-    S = style
-    hdr = f"""[Script Info]
+def ass_header(S):
+    return f"""[Script Info]
 ScriptType: v4.00+
 PlayResX: {W}
 PlayResY: {H}
@@ -162,10 +130,22 @@ Style: Kicker,{S['kicker_font']},{S['kicker_size']},{ass_color(S['kicker_color']
 Style: Hook,{S['hook_font']},{S['hook_size']},{ass_color(S['hook_color'])},&H00FFFFFF,&H00000000,&H9C000000,0,0,0,0,100,100,0,0,1,0,2,8,70,70,{S['hook_y'] + S['kicker_size'] + 16},1
 Style: Label,{S['caption_font']},{S['label_size']},&H00FFFFFF,&H00FFFFFF,&H00000000,&H9C000000,0,0,0,0,100,100,0,0,1,0,2,8,60,60,{S['label_y']},1
 Style: Topic,{S.get('topic_font', 'TikTok Sans SemiBold')},{S.get('topic_size', 58)},{ass_color(S.get('topic_color', '#FFFFFF'))},&H00FFFFFF,&H00000000,&H9C000000,0,0,0,0,100,100,0,0,1,0,2,8,60,60,{S.get('topic_y', 230)},1
-
+{T.title_styles_ass(S)}
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 """
+
+
+def build_title_ass(project, style):
+    """Only the title (kicker + headline): drawn first when it sits behind Cole."""
+    return ass_header(style) + "\n".join(T.title_events(project.get("hook", {}), style)) + "\n"
+
+
+def build_ass(project, timeline, total, style, include_title=True):
+    words = project["transcript"]["words"]
+    hook = project.get("hook", {})
+    S = style
+    hdr = ass_header(S)
     ev = []
     toks = []
     for c in timeline:
@@ -191,14 +171,8 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         # the top label stays the whole video; with a hook on screen it comes in as the hook leaves
         t0 = hd if hook.get("text") else 0
         ev.append(r"Dialogue: 2,%s,%s,Topic,,0,0,0,,{\fad(250,0)\blur0.5}%s" % (ts(t0), ts(total), wrap(topic, S.get("topic_font", "TikTok Sans SemiBold"), S.get("topic_size", 58))))
-    if hook.get("text"):
-        hook_mv = S["hook_y"] + 0
-        if hook.get("kicker"):
-            kick = wrap(hook["kicker"], S["kicker_font"], S["kicker_size"])
-            ev.append(r"Dialogue: 3,%s,%s,Kicker,,0,0,0,,{\fad(150,250)\blur0.4}%s" % (ts(0), ts(hd), kick))
-            # push the promise line down by however many lines the question took
-            hook_mv += int(round((kick.count(r"\N") + 1) * S["kicker_size"] * 1.15)) + 16
-        ev.append(r"Dialogue: 3,%s,%s,Hook,,0,0,%d,,{\fad(150,250)\blur0.4}%s" % (ts(0), ts(hd), hook_mv, wrap(hook["text"], S["hook_font"], S["hook_size"])))
+    if include_title:
+        ev += T.title_events(hook, S)
     labels = []
     byid = {s["id"]: s for s in project["sentences"]}
     for c in timeline:
@@ -243,11 +217,29 @@ def render(project, project_dir, out_path, on_progress=None, music=None, music_d
     subprocess.run([ffmpeg_bin(), "-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", str(work / "list.txt"),
                     "-c", "copy", str(cut)], check=True)
 
-    ass, labels, hook_dur = build_ass(project, timeline, tout, style)
+    hook = project.get("hook", {})
+    fonts = FONTS.as_posix().replace(":", r"\:")
+    # "text behind me": find Cole in the title frames so she can be laid back over the title
+    masks = None
+    if hook.get("text") and hook.get("behind"):
+        masks = segment.person_masks(pdir, src, timeline, float(hook.get("dur", 4.0)))
+    ass, labels, hook_dur = build_ass(project, timeline, tout, style, include_title=not masks)
     (work / "subs.ass").write_text(ass)
     inputs = ["-i", str(cut)]
     fc = [f"[0:v]{style['grade'] or 'null'}[v0]"]
     cur, k = "v0", 0
+    if masks:
+        k += 1
+        inputs += ["-framerate", str(FPS), "-i", str(masks / "m%04d.png")]
+        (work / "title.ass").write_text(build_title_ass(project, style))
+        tpath = (work / "title.ass").as_posix().replace(":", r"\:")
+        fc += [f"[v0]split=2[vb][vp]",
+               f"[vb]ass='{tpath}':fontsdir='{fonts}'[vt]",
+               f"[vp]trim=end={hook_dur:.3f},setpts=PTS-STARTPTS[vpt]",
+               f"[{k}:v]format=rgba,alphaextract,scale={W}:{H}:flags=bicubic[mk]",
+               f"[vpt][mk]alphamerge[pers]",
+               f"[vt][pers]overlay=0:0:eof_action=pass[vbh]"]
+        cur = "vbh"
     accents = []
     if style.get("accents"):
         stk = style.get("accent_sticker", "star4")
@@ -278,8 +270,13 @@ def render(project, project_dir, out_path, on_progress=None, music=None, music_d
         inputs += ["-loop", "1", "-framerate", str(FPS), "-t", f"{tout:.2f}", "-i", str(png)]
         fc += C.overlay_filters(k, cur, f"q{k}", cd, cw, ch, st, en)
         cur = f"q{k}"
+    # end-of-video buttons: follow + comment prompt
+    for (png, cw, ch, cd, st, en) in CTA.items(style, tout, work):
+        k += 1
+        inputs += ["-loop", "1", "-framerate", str(FPS), "-t", f"{tout:.2f}", "-i", str(png)]
+        fc += C.overlay_filters(k, cur, f"b{k}", cd, cw, ch, st, en)
+        cur = f"b{k}"
     ass_path = (work / "subs.ass").as_posix().replace(":", r"\:")
-    fonts = FONTS.as_posix().replace(":", r"\:")
     fc.append(f"[{cur}]ass='{ass_path}':fontsdir='{fonts}'[vout]")
     # Audio: voice leveled for phones. Optional music bed sits quietly under it and dips further while Cole talks.
     voice = "aformat=sample_rates=48000:channel_layouts=stereo"
@@ -303,7 +300,8 @@ def render(project, project_dir, out_path, on_progress=None, music=None, music_d
     for f in work.iterdir():
         f.unlink()
     work.rmdir()
-    return {"duration": tout, "cuts": len(clips), "timeline": timeline}
+    return {"duration": tout, "cuts": len(clips), "timeline": timeline, "behind": bool(masks),
+            "title_end": hook_dur if hook.get("text") else 0.0}
 
 
 def edit_notes(project, info, out_path, music=None):

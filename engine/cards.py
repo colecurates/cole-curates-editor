@@ -11,7 +11,8 @@ from .config import W
 FRAMES = ("white", "chrome", "seafoam", "none", "cutout")
 SIDES = ("right", "left", "center")
 ANIMS = ("slide", "pop")
-CARD_DEFAULTS = {"side": "right", "y": 560, "width": 440, "dur": 3.2, "frame": "white", "tilt": None, "anim": None}
+CARD_DEFAULTS = {"side": "right", "y": 560, "width": 440, "dur": 3.2, "frame": "white", "tilt": None, "anim": None,
+                 "motion": "float"}
 CUTOUT_DEFAULTS = {"y": 520, "width": 360, "frame": "cutout", "anim": "pop", "tilt": 0.0}
 MAX_H = 640          # keep cards above the caption line
 PAD = 48             # room for the shadow around the card
@@ -143,10 +144,15 @@ def overlay_filters(idx, cur, out, card, w, h, st, en):
         u = f"min(1,max(0,(t-{st:.2f})/0.24))"
         sc = f"(0.45+0.55*(1+2.70158*pow({u}-1,3)+1.70158*pow({u}-1,2)))"
         cx, cy = x + w / 2, y + h / 2
+        still = c.get("motion") == "still"
+        # after the pop it keeps moving a little: a slow sway and bob, so it feels alive, not pasted on
+        sway = "" if still else (f"pad=iw*1.12:ih*1.12:(ow-iw)/2:(oh-ih)/2:color=black@0,"
+                                 f"rotate='0.05*sin(2*PI*(t-{st:.2f})/2.8)':c=none,")
+        bob = "+4*sin(t*1.8)" if still else f"+9*sin(2*PI*(t-{st:.2f})/2.2)"
         return [
-            f"[{idx}:v]format=rgba,scale=w='max(2,trunc(iw*{sc}))':h=-1:eval=frame,"
+            f"[{idx}:v]format=rgba,{sway}scale=w='max(2,trunc(iw*{sc}))':h=-1:eval=frame,"
             f"fade=t=out:st={max(en - 0.2, st):.2f}:d=0.2:alpha=1[c{idx}]",
-            f"[{cur}][c{idx}]overlay=x='{cx:.0f}-overlay_w/2':y='{cy:.0f}-overlay_h/2+4*sin(t*1.8)':"
+            f"[{cur}][c{idx}]overlay=x='{cx:.0f}-overlay_w/2':y='{cy:.0f}-overlay_h/2{bob}':"
             f"enable='between(t,{st:.2f},{en:.2f})'[{out}]",
         ]
     ease = f"pow(1-min(1,max(0,(t-{st:.2f})/0.38)),3)"

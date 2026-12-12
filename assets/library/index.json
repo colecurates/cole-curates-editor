@@ -71,6 +71,159 @@
   ]
  },
  {
+  "name": "shape-heart",
+  "label": "Chrome heart",
+  "tags": [
+   "shape",
+   "chrome",
+   "emo"
+  ]
+ },
+ {
+  "name": "shape-star",
+  "label": "Chrome star (5 point)",
+  "tags": [
+   "shape",
+   "chrome",
+   "emo"
+  ]
+ },
+ {
+  "name": "shape-sparkle",
+  "label": "Chrome sparkle",
+  "tags": [
+   "shape",
+   "chrome",
+   "emo"
+  ]
+ },
+ {
+  "name": "shape-flower",
+  "label": "Chrome flower",
+  "tags": [
+   "shape",
+   "chrome",
+   "emo"
+  ]
+ },
+ {
+  "name": "shape-lightning",
+  "label": "Chrome lightning",
+  "tags": [
+   "shape",
+   "chrome",
+   "emo"
+  ]
+ },
+ {
+  "name": "shape-sun",
+  "label": "Chrome sun",
+  "tags": [
+   "shape",
+   "chrome",
+   "emo"
+  ]
+ },
+ {
+  "name": "shape-cloud",
+  "label": "Chrome cloud",
+  "tags": [
+   "shape",
+   "chrome",
+   "emo"
+  ]
+ },
+ {
+  "name": "word-omg",
+  "label": "Chrome word: omg",
+  "tags": [
+   "word",
+   "chrome",
+   "text"
+  ]
+ },
+ {
+  "name": "word-booked",
+  "label": "Chrome word: booked!",
+  "tags": [
+   "word",
+   "chrome",
+   "text"
+  ]
+ },
+ {
+  "name": "word-free",
+  "label": "Chrome word: free",
+  "tags": [
+   "word",
+   "chrome",
+   "text"
+  ]
+ },
+ {
+  "name": "word-obsessed",
+  "label": "Chrome word: obsessed",
+  "tags": [
+   "word",
+   "chrome",
+   "text"
+  ]
+ },
+ {
+  "name": "word-bestie",
+  "label": "Chrome word: bestie",
+  "tags": [
+   "word",
+   "chrome",
+   "text"
+  ]
+ },
+ {
+  "name": "word-part-2",
+  "label": "Chrome word: part 2",
+  "tags": [
+   "word",
+   "chrome",
+   "text"
+  ]
+ },
+ {
+  "name": "word-pov",
+  "label": "Chrome word: POV",
+  "tags": [
+   "word",
+   "chrome",
+   "text"
+  ]
+ },
+ {
+  "name": "word-wait-for-it",
+  "label": "Chrome word: wait for it",
+  "tags": [
+   "word",
+   "chrome",
+   "text"
+  ]
+ },
+ {
+  "name": "word-budget",
+  "label": "Chrome word: budget",
+  "tags": [
+   "word",
+   "chrome",
+   "text"
+  ]
+ },
+ {
+  "name": "word-sold-out",
+  "label": "Chrome word: SOLD OUT",
+  "tags": [
+   "word",
+   "chrome",
+   "text"
+  ]
+ },
+ {
   "name": "airplane",
   "label": "Airplane",
   "tags": [

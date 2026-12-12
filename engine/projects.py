@@ -2,7 +2,7 @@
 import json, time, uuid, threading, traceback
 from pathlib import Path
 from .config import PROJECTS_DIR, EXPORTS_DIR, SETTINGS_FILE, DATA_DIR
-from . import media, transcribe, story, render as rnd, ai, brand, trips, cutout, library
+from . import media, transcribe, story, render as rnd, ai, brand, trips, cutout, library, postkit, segment
 
 MUSIC_DIR = DATA_DIR / "music"
 MUSIC_EXT = (".mp3", ".m4a", ".wav", ".aac", ".aif", ".aiff")
@@ -149,10 +149,13 @@ def export(pid):
                           music_db=float(p.get("settings", {}).get("music_db", -22)))
         info.pop("timeline", None)
         rnd.edit_notes(p, info, out, music)
+        # post kit: caption, hashtags, comment prompt and a cover image, ready to post
+        kit = p.get("postkit") or postkit.template_kit(p)
+        info.update(postkit.write_files(kit, out, info.get("title_end", 0.0)))
         q = load(pid)
         q.setdefault("exports", []).append({"path": str(out), "time": time.time(), **info})
         save(q)
-        return {"path": str(out), **info}
+        return {"path": str(out), "postkit": kit, **info}
 
     return _job("export", pid, work)
 
@@ -399,3 +402,41 @@ def make_trip(name, locations, vibe, use_ai=True):
         return trips.new_trip(name, locations, vibe, plan, "claude")
 
     return {"trip": None, "job": _job("trip", None, work)}
+
+
+# ---------- post kit + text behind me ----------
+def make_postkit(pid):
+    p = load(pid)
+    kit = postkit.make(p, settings().get("anthropic_api_key"))
+    q = load(pid)
+    q["postkit"] = kit
+    save(q)
+    return kit
+
+
+def _title_plan(p):
+    a = story.Audio(pdir(p["id"]) / "audio16k.wav")
+    clips = story.plan_clips(p, a)
+    return clips, float(p.get("hook", {}).get("dur", 4.0))
+
+
+def behind_status(pid):
+    p = load(pid)
+    clips, hd = _title_plan(p)
+    inf = segment.info(pdir(pid), clips, hd)
+    return {"available": segment.available(), "ready": bool(inf), **(inf or {})}
+
+
+def prepare_behind(pid):
+    p = load(pid)
+
+    def work(prog):
+        prog("finding you in the title frames", 0.05)
+        clips, hd = _title_plan(p)
+        d = segment.person_masks(pdir(pid), pdir(pid) / "proxy.mp4", clips, hd,
+                                 lambda x: prog("finding you in the title frames", x))
+        if not d:
+            raise RuntimeError("Couldn't find you in the frames on this computer, so the title stays in front.")
+        return segment.info(pdir(pid), clips, hd)
+
+    return _job("behind", pid, work)

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react"
-import { Check, FolderSearch, ImagePlus, Music2, Plus, Trash2, Upload, Wand2 } from "lucide-react"
+import { Check, Copy, FolderSearch, ImagePlus, Layers, Music2, Plus, Sparkles, Trash2, Upload, Wand2 } from "lucide-react"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Slider } from "@/components/ui/slider"
@@ -9,7 +9,7 @@ import { Textarea } from "@/components/ui/textarea"
 import { Progress } from "@/components/ui/progress"
 import {
   api, CARD_DEFAULTS, CUTOUT_DEFAULTS, cardAnim, fmt, isCutout, isNumberWord, pickFile, pollJob,
-  type Card, type CardAnim, type CardFrame, type CardSide, type CheckWord, type Job, type Preset, type Project, type Style, type Word,
+  type Card, type CardAnim, type CardFrame, type CardSide, type CheckWord, type Job, type PostKit, type Preset, type Project, type Style, type TitleStyle, type Word,
 } from "@/lib/api"
 import GraphicsPicker, { cardFromPick } from "./GraphicsPicker"
 import { SmoothButton, VideoAmbient } from "./shims"
@@ -18,6 +18,69 @@ import { cn } from "@/lib/utils"
 const CAPTION_COLORS = ["#FFFFFF", "#FFF4B8", "#62E8C4"]
 const KICKER_COLORS = ["#62E8C4", "#FF6F61", "#00AAE4", "#FFF4B8"]
 const POP_COLORS = ["#FF6F61", "#62E8C4", "#00AAE4", "#FFF4B8"]
+const TITLE_LOOKS: [TitleStyle, string, React.ReactNode][] = [
+  ["clean", "Clean", <span key="c" style={{ fontFamily: "TikTok Sans Bold", fontSize: 15 }}>Aa title</span>],
+  ["mixed", "Mixed fonts", <span key="m" className="whitespace-nowrap" style={{ fontSize: 15 }}><span style={{ fontFamily: "TikTok Sans Black" }}>so </span><span style={{ fontFamily: "Instrument Serif", fontStyle: "italic", fontSize: 18 }}>free </span><span style={{ fontFamily: "Pacifico", color: "var(--seafoam)", fontSize: 12 }}>trip</span></span>],
+  ["flap", "Departure board", <span key="f" className="flex gap-[2px]">{"GATE".split("").map((ch, i) => <span key={i} className="flex h-[22px] w-[15px] items-center justify-center rounded-[3px] text-[12px] font-bold text-white" style={{ background: "linear-gradient(#2b3038 50%, #1a1e24 50%)" }}>{ch}</span>)}</span>],
+]
+
+function CtaSection({ project, setStyle }: { project: Project; setStyle: (p: Partial<Style>) => void }) {
+  const st = project.style
+  const [busy, setBusy] = useState(false)
+  const [note, setNote] = useState<string | null>(null)
+  const write = async () => {
+    setBusy(true); setNote(null)
+    try {
+      const kit = await api.postkit(project.id)
+      setStyle({ cta_on: true, cta_follow: kit.follow_line, cta_comment: kit.comment_prompt })
+      setNote(kit.note ?? (kit.source === "ai" ? "Written by Claude from your video." : "Built-in version. Add Claude in Settings for one written from your video."))
+    } catch (e) { setNote((e as Error).message) }
+    setBusy(false)
+  }
+  const turnOn = (v: boolean) => {
+    if (v && !st.cta_follow && !st.cta_comment) { write(); return }
+    setStyle({ cta_on: v })
+  }
+  return (
+    <div className="space-y-3.5 rounded-2xl border border-border p-4">
+      <div className="flex items-center justify-between gap-4">
+        <div>
+          <div className="text-sm font-medium">End buttons</div>
+          <div className="text-xs leading-relaxed text-muted-foreground">A follow button and a comment prompt pop in for the last few seconds. Comments are what push a video to more people.</div>
+        </div>
+        <Switch checked={!!st.cta_on} onCheckedChange={turnOn} />
+      </div>
+      {!!st.cta_on && (
+        <>
+          <Field label="Follow button">
+            <Input value={st.cta_follow ?? ""} maxLength={32} placeholder="follow for part 2" onChange={(e) => setStyle({ cta_follow: e.target.value })} className="h-8 text-sm" />
+          </Field>
+          <Field label="Comment prompt">
+            <Textarea rows={2} value={st.cta_comment ?? ""} maxLength={90} placeholder="where would you go first?" onChange={(e) => setStyle({ cta_comment: e.target.value })} className="text-sm" />
+          </Field>
+          <SmoothButton variant="outline" size="sm" className="w-full" loading={busy} onClick={write}><Sparkles /> Write them from my video</SmoothButton>
+          {note && <div className="text-[11px] text-muted-foreground">{note}</div>}
+        </>
+      )}
+    </div>
+  )
+}
+
+function CopyLine({ label, text }: { label: string; text: string }) {
+  const [done, setDone] = useState(false)
+  return (
+    <div className="space-y-1.5">
+      <div className="flex items-center justify-between">
+        <span className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">{label}</span>
+        <button className="flex items-center gap-1 text-[11px] text-[var(--seafoam)] hover:underline"
+          onClick={() => { navigator.clipboard?.writeText(text).then(() => { setDone(true); setTimeout(() => setDone(false), 1500) }) }}>
+          {done ? <Check className="size-3" /> : <Copy className="size-3" />} {done ? "copied" : "copy"}
+        </button>
+      </div>
+      <div className="rounded-xl bg-muted/60 px-3 py-2 text-xs leading-relaxed">{text}</div>
+    </div>
+  )
+}
 
 interface Props {
   project: Project
@@ -86,7 +149,38 @@ function LookTab({ project, update }: { project: Project; update: (p: Partial<Pr
         <Input value={project.hook.kicker} placeholder="want to travel on a budget?" onChange={(e) => setHook({ kicker: e.target.value })} />
       </Field>
       <Field label="Hook headline">
-        <Textarea rows={2} value={project.hook.text} placeholder={"HOW I LANDED A HOTEL GIG\nIN PUERTO VALLARTA"} onChange={(e) => setHook({ text: e.target.value })} />
+        <Textarea rows={2} value={project.hook.text} placeholder={"How I landed a *free* hotel stay in *Puerto Vallarta*"} onChange={(e) => setHook({ text: e.target.value })} />
+      </Field>
+      <Field label="Title style">
+        <div className="grid grid-cols-3 gap-2">
+          {TITLE_LOOKS.map(([v, name, sample]) => (
+            <button key={v} onClick={() => setHook({ style: v })}
+              className={cn("flex h-[68px] flex-col items-center justify-center gap-1 rounded-2xl border px-2 transition",
+                (project.hook.style ?? "clean") === v ? "border-[var(--seafoam)] bg-[var(--seafoam)]/10" : "border-border hover:border-muted-foreground/50")}>
+              {sample}
+              <span className="text-[10px] text-muted-foreground">{name}</span>
+            </button>
+          ))}
+        </div>
+        {(project.hook.style ?? "clean") === "mixed" && (
+          <div className="text-[11px] leading-relaxed text-muted-foreground">Put *stars* around words to pick the fancy ones. Without stars I pick the promise word and the place.</div>
+        )}
+      </Field>
+      <div className="flex items-center justify-between gap-4 rounded-2xl border border-border p-4">
+        <div className="flex gap-3">
+          <Layers className="mt-0.5 size-4 shrink-0 text-[var(--seafoam)]" />
+          <div>
+            <div className="text-sm font-medium">Title behind me</div>
+            <div className="text-xs leading-relaxed text-muted-foreground">You stand in front of the words. Your Mac finds you in each frame (nothing is uploaded). Raise or lower the title with Hook height so your head covers a bit of it.</div>
+          </div>
+        </div>
+        <Switch checked={!!project.hook.behind} onCheckedChange={(v) => setHook({ behind: v })} />
+      </div>
+      <Field label={`Hook height: ${Math.round((st.hook_y / 1920) * 100)}% down`}>
+        <Slider min={40} max={600} step={10} value={[st.hook_y]} onValueChange={(v) => setStyle({ hook_y: v[0] })} />
+      </Field>
+      <Field label={`Hook size: ${st.hook_size}`}>
+        <Slider min={56} max={130} step={2} value={[st.hook_size]} onValueChange={(v) => setStyle({ hook_size: v[0] })} />
       </Field>
       <Field label={`Hook on screen: ${project.hook.dur.toFixed(1)}s`}>
         <Slider min={2} max={7} step={0.5} value={[project.hook.dur]} onValueChange={(v) => setHook({ dur: v[0] })} />
@@ -113,6 +207,8 @@ function LookTab({ project, update }: { project: Project; update: (p: Partial<Pr
           </>
         )}
       </div>
+      <CtaSection project={project} setStyle={setStyle} />
+      <div className="h-px bg-border/60" />
       <Field label="Caption case">
         <div className="grid grid-cols-3 gap-1 rounded-lg bg-muted p-1 text-xs">
           {(["lower", "as_said", "upper"] as const).map((c) => (
@@ -267,7 +363,7 @@ function MediaTab({ project, update }: { project: Project; update: (p: Partial<P
           <GraphicsPicker pid={project.id} line={byId.get(picker)?.text} onClose={() => setPicker(null)}
             onPick={(m) => { update({ cards: [...cards, cardFromPick(picker, m)] }); setPicker(null) }} />
         )}
-        <SectionTitle title="Graphics" sub="Add one from any sentence with the camera button. Cut-outs pop in beside your head while you say it, like the products in your gift guide." />
+        <SectionTitle title="Graphics" sub="Add one with + graphic on any kept line. Cut-outs pop in beside your head while you say it, then gently sway, like the products in your gift guide." />
         {cards.length === 0 && ideas.length === 0 && <div className="text-xs text-muted-foreground">No graphics yet.</div>}
         {cards.map((c) => (
           <div key={c.id} className="space-y-2.5 rounded-xl border border-border/70 p-2.5">
@@ -284,6 +380,7 @@ function MediaTab({ project, update }: { project: Project; update: (p: Partial<P
             <Seg options={[...(c.cut || isCutout(c) ? [["cutout", "Cut-out"]] as [string, string][] : []), ["white", "White"], ["chrome", "Chrome"], ["seafoam", "Seafoam"], ["none", "None"]]}
               value={c.frame ?? CARD_DEFAULTS.frame} onChange={(v) => setFrame(c, v as CardFrame)} />
             <Seg options={[["pop", "Pop in"], ["slide", "Slide in"]]} value={cardAnim(c)} onChange={(v) => setCard(c.id, { anim: v as CardAnim })} />
+            {cardAnim(c) === "pop" && <Seg options={[["float", "Sways"], ["still", "Stays still"]]} value={c.motion ?? "float"} onChange={(v) => setCard(c.id, { motion: v as "float" | "still" })} />}
             <MiniSlider label={`Size ${cardW(c)}px`} min={200} max={760} step={10} value={cardW(c)} onChange={(v) => setCard(c.id, { width: v })} />
             <MiniSlider label={`Height ${Math.round((cardY(c) / 1920) * 100)}% down`} min={280} max={1100} step={10} value={cardY(c)} onChange={(v) => setCard(c.id, { y: v })} />
             <MiniSlider label={`On screen ${(c.dur ?? CARD_DEFAULTS.dur).toFixed(1)}s`} min={1.5} max={8} step={0.1} value={c.dur ?? CARD_DEFAULTS.dur} onChange={(v) => setCard(c.id, { dur: v })} />
@@ -375,14 +472,37 @@ function ExportTab({ project, onReload }: { project: Project; onReload: () => Pr
       {latest && !job && (
         <div className="space-y-3">
           <VideoAmbient src={api.exportUrl(latest.path)} alt="Latest export" controls className="mx-auto w-[220px]" rounded={20} />
-          <div className="text-center text-xs text-muted-foreground">{fmt(latest.duration)} · {latest.cuts} cuts · edit notes saved next to it</div>
+          <div className="text-center text-xs text-muted-foreground">{fmt(latest.duration)} · {latest.cuts} cuts · post kit and edit notes saved next to it</div>
           <SmoothButton variant="outline" size="sm" className="w-full" onClick={() => api.reveal(latest.path)}><FolderSearch /> Show in Finder</SmoothButton>
         </div>
       )}
+      {!job && <PostKitBox project={project} />}
       {project.exports.length > 1 && (
         <div className="text-xs text-muted-foreground">{project.exports.length} versions saved in Movies › Cole Curates Studio › exports</div>
       )}
     </>
+  )
+}
+
+function PostKitBox({ project }: { project: Project }) {
+  const [kit, setKit] = useState<PostKit | null>(project.postkit ?? null)
+  const [busy, setBusy] = useState(false)
+  const latest = project.exports?.[project.exports.length - 1]
+  const make = async () => { setBusy(true); try { setKit(await api.postkit(project.id)) } catch { /* keep the old one */ } setBusy(false) }
+  return (
+    <div className="space-y-4 rounded-2xl border border-border p-4">
+      <SectionTitle title="Post kit" sub="Everything besides the video, so posting takes two minutes. Saved next to every export, with a cover image." />
+      {latest?.cover && <img src={api.coverUrl(latest.cover)} className="mx-auto w-[120px] rounded-xl border border-border" alt="Cover" />}
+      {kit ? (
+        <>
+          <CopyLine label="Caption" text={kit.caption} />
+          <CopyLine label="Hashtags" text={kit.hashtags.join(" ")} />
+          <CopyLine label="Pin this as the first comment" text={kit.comment_prompt} />
+          {kit.note && <div className="text-[11px] text-muted-foreground">{kit.note}</div>}
+        </>
+      ) : <div className="text-xs text-muted-foreground">Not written yet.</div>}
+      <SmoothButton variant="outline" size="sm" className="w-full" loading={busy} onClick={make}><Sparkles /> {kit ? "Write it again" : "Write my post kit"}</SmoothButton>
+    </div>
   )
 }
 

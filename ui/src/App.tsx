@@ -111,7 +111,7 @@ export default function App() {
             <img src={TITLES[look.title]} alt="Cole Curates" draggable={false}
               className={cn("w-auto shrink-0 select-none drop-shadow-[0_3px_5px_rgba(0,0,0,0.5)]", look.title === "rounded" ? "h-8" : "h-11")} />
             <span className="chrome-3d mb-1 text-[15px] font-black leading-none tracking-[0.32em]">STUDIO</span>
-            <span className="mb-1 text-[10px] font-medium tracking-wider text-muted-foreground">v0.5</span>
+            <span className="mb-1 text-[10px] font-medium tracking-wider text-muted-foreground">v0.6</span>
           </div>
           <nav className="ml-10 flex gap-1.5">
             {nav.map((n) => (

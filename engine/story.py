@@ -208,40 +208,48 @@ class Audio:
 
     def clip_end(self, e, next_s=None):
         """Cut point after a line whose last word the transcriber ends at e: in the first real pause after it.
-        next_s (the next word's transcriber start) is often early, so the pause may begin a little after it."""
+        next_s (the next word's transcriber start) is often early, so a real pause may begin a little after it.
+        Without a real pause, never run past the start of the next word: that would play the next (dropped) line."""
         lim = e + self.REACH if next_s is None else min(e + self.REACH, max(next_s + 0.25, e + 0.15))
+        soft = lim if next_s is None else min(lim, max(next_s + 0.03, e + 0.08))
         i0, i1, q = int((e - 0.1) * 100), int(lim * 100), int(self.QUIET * 100)
+        i_soft = int(soft * 100)
         runs = [(a, b) for a, b in self._runs(i0, i1 + q) if a < i1]   # a run may continue past the window
         long_runs = [(a, b) for a, b in runs if b - a >= q]
         if long_runs:
             a, b = long_runs[0]
-        elif runs:
-            a, b = max(runs, key=lambda r: (r[1] - r[0], -r[0]))   # no real pause: the biggest gap there is
-        else:
-            # speech runs straight on: the softest moment after the word, never inside it
-            k = min(range(int((e + 0.05) * 100), max(i1, int((e + 0.06) * 100)) + 1), key=lambda i: self._e(i / 100))
-            return k / 100
-        run = (b - a) / 100
-        pad = min(0.15, run * 0.55) if b - a >= q else run / 2   # breathing room, but stay clear of the next sound
-        return a / 100 + max(pad, 0.0)
+            run = (b - a) / 100
+            return a / 100 + min(0.15, run * 0.55)   # breathing room, but stay clear of the next sound
+        short = [(a, min(b, i_soft)) for a, b in runs if a < i_soft and min(b, i_soft) > a]
+        if short:
+            a, b = max(short, key=lambda r: (r[1] - r[0], -r[0]))   # no real pause: the biggest gap before the next word
+            return (a + b) / 200
+        # speech runs straight on: the softest moment between this word and the next one (the transcriber's
+        # word end can be a touch late here, so look slightly before it, but prefer points after it)
+        rng = range(int((e - 0.03) * 100), max(i_soft, int((e + 0.04) * 100)) + 1)
+        k = min(rng, key=lambda i: self._e(i / 100) * (1.3 if i < e * 100 else 1.0))
+        return k / 100
 
     def clip_start(self, s, prev_e=None):
-        """Cut point before a line whose first word the transcriber starts at s: just before its first sound,
-        and never before the end of the word that came before it."""
+        """Cut point before a line whose first word the transcriber starts at s: just before its first sound.
+        A real pause (QUIET) may be found a little earlier; without one, never reach back into the word before
+        (that would play the tail of a dropped line). The transcriber's word starts are often a touch early."""
         lo = s - self.REACH if prev_e is None else max(s - self.REACH, min(prev_e - 0.05, s - 0.1))
         i0, i1, q = int(lo * 100), int((s + 0.15) * 100), int(self.QUIET * 100)
         runs = [(a, b) for a, b in self._runs(i0 - q, i1) if b > i0]
         long_runs = [(a, b) for a, b in runs if b - a >= q]
         if long_runs:
             a, b = long_runs[-1]
-        elif runs:
-            a, b = max(runs, key=lambda r: (r[1] - r[0], r[1]))
-        else:
-            k = min(range(i0, max(int((s - 0.02) * 100), i0 + 1) + 1), key=lambda i: self._e(i / 100))
-            return max(k / 100, 0.0)
-        run = (b - a) / 100
-        pad = min(0.12, run * 0.55) if b - a >= q else run / 2
-        return max(b / 100 - max(pad, 0.0), 0.0)
+            return max(b / 100 - min(0.12, (b - a) / 100 * 0.55), 0.0)
+        soft_lo = (s - 0.3) if prev_e is None else max(lo, prev_e - 0.03)
+        j0, j1 = int(soft_lo * 100), int((s + 0.05) * 100)   # never skip a short first word
+        short = [(max(a, j0), min(b, j1)) for a, b in runs if b > j0 and a < j1]
+        if short:
+            a, b = max(short, key=lambda r: (r[1] - r[0], r[1]))
+            return max((a + b) / 200, 0.0)
+        # speech runs straight on: the softest moment around the start, leaning early so the first sound stays
+        k = min(range(j0, max(j1, j0 + 1) + 1), key=lambda i: self._e(i / 100) * (1.15 if i > s * 100 else 1.0))
+        return max(k / 100, 0.0)
 
 
 def plan_clips(project, audio, pause_cut=None):

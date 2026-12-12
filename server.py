@@ -424,6 +424,41 @@ def send_trip(tid: str):
     return res
 
 
+@app.post("/api/projects/{pid}/postkit")
+def make_postkit(pid: str):
+    _get(pid)
+    return P.make_postkit(pid)
+
+
+@app.get("/api/projects/{pid}/behind")
+def behind_status(pid: str):
+    _get(pid)
+    return P.behind_status(pid)
+
+
+@app.post("/api/projects/{pid}/behind")
+def behind_prepare(pid: str):
+    _get(pid)
+    return P.prepare_behind(pid)
+
+
+@app.get("/api/projects/{pid}/masks/{key}/{fname}")
+def mask_file(pid: str, key: str, fname: str):
+    root = (P.pdir(pid) / "masks").resolve()
+    f = (root / key / fname).resolve()
+    if f.parent.parent != root or not f.is_file() or f.suffix != ".png":
+        raise HTTPException(404)
+    return FileResponse(f, media_type="image/png", headers={"Cache-Control": "max-age=3600"})
+
+
+@app.get("/api/exports/cover")
+def export_cover(path: str):
+    f = Path(path).resolve()
+    if EXPORTS_DIR.resolve() not in f.parents or not f.exists() or f.suffix != ".jpg":
+        raise HTTPException(404)
+    return FileResponse(f, media_type="image/jpeg")
+
+
 @app.post("/api/projects/{pid}/export")
 def export(pid: str):
     _get(pid)
