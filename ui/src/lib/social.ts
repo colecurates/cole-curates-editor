@@ -28,7 +28,7 @@ export interface Idea {
   id: string; title: string; hook: string; pillar: string; notes: string; stage: Stage; why?: string
   source: string; created: number; project_id?: string
 }
-export interface PlatPost { caption: string; title?: string; link?: string; status: "draft" | "scheduled" | "posted" | "publishing"; url: string; posted_at: number | null; auto?: boolean; error?: string; media_id?: string }
+export interface PlatPost { caption: string; title?: string; link?: string; status: "draft" | "scheduled" | "posted" | "publishing"; url: string; posted_at: number | null; auto?: boolean; error?: string; media_id?: string; note?: string }
 export interface Stats { views?: number; likes?: number; comments?: number; shares?: number; saves?: number; follows?: number; watch_pct?: number; logged_at?: number }
 export interface Post {
   id: string; title: string; project_id?: string | null; idea_id?: string | null; video: string; cover?: string | null
@@ -55,7 +55,8 @@ export interface MetaStatus {
   connected: boolean; app_id: string; has_secret: boolean; page_name?: string; page_id?: string; ig_username?: string | null; ig_id?: string | null
   pages?: { id: string; name: string; ig?: string | null }[]; user_expires?: number; last_sync?: number; scopes: string[]; warning?: string
 }
-export const DIRECT: Plat[] = ["instagram", "facebook"]
+export interface YTStatus { connected: boolean; has_client: boolean; channel_title?: string; channel_id?: string; last_sync?: number; last_upload_private?: boolean }
+export const DIRECT: Plat[] = ["instagram", "facebook", "youtube"]
 export interface PlatformInfo { label: string; upload: string; api: string }
 
 async function j<T>(r: Promise<Response>): Promise<T> {
@@ -97,6 +98,11 @@ export const social = {
     j<MetaStatus>(fetch("/api/connect/meta", send("POST", { app_id, app_secret, token, page_id }))),
   disconnectMeta: () => j<MetaStatus>(fetch("/api/connect/meta", { method: "DELETE" })),
   syncMeta: () => j<Job>(fetch("/api/connect/meta/sync", send("POST", {}))),
+  yt: () => j<YTStatus>(fetch("/api/connect/youtube")),
+  ytClient: (json: string) => j<YTStatus>(fetch("/api/connect/youtube/client", send("POST", { json }))),
+  ytStart: () => j<{ url: string }>(fetch("/api/connect/youtube/start", send("POST", {}))),
+  ytDisconnect: () => j<YTStatus>(fetch("/api/connect/youtube", { method: "DELETE" })),
+  ytSync: () => j<Job>(fetch("/api/connect/youtube/sync", send("POST", {}))),
   publish: (id: string, platform: Plat) => j<Job>(fetch(`/api/social/posts/${id}/publish`, send("POST", { platform }))),
   insights: () => j<Insights>(fetch("/api/social/insights")),
   coach: () => j<Job>(fetch("/api/social/coach", send("POST", {}))),

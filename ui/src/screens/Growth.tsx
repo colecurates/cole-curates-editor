@@ -4,7 +4,7 @@ import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 import { Button } from "@/components/ui/button"
 import { pickFile, pollJob } from "@/lib/api"
-import { social, PLATS, PLAT_LABEL, PLAT_COLOR, k, pct, copyText, type Insights, type Profile, type Plat, type Pitch, type Coach, type MetaStatus } from "@/lib/social"
+import { social, PLATS, PLAT_LABEL, PLAT_COLOR, k, pct, copyText, type Insights, type Profile, type Plat, type Pitch, type Coach, type MetaStatus, type YTStatus } from "@/lib/social"
 import { SiriOrb, SmoothButton, ORB_COLORS } from "@/components/studio/shims"
 import { cn } from "@/lib/utils"
 
@@ -136,6 +136,7 @@ function Numbers({ profile }: { profile: Profile | null }) {
           <Button className="mt-3" onClick={importFile}><Upload /> Import {PLAT_LABEL[plat]} CSV</Button>
           {msg && <div className="mt-2 text-sm">{msg}</div>}
           <SyncMeta onDone={load} />
+          <SyncYouTube onDone={load} />
           <p className="mt-3 text-[11px] text-muted-foreground">Or log numbers per post from the Post page. Instagram and Facebook sync live once connected (My accounts); the others need their developer approval first.</p>
         </Card>
       </div>
@@ -291,6 +292,7 @@ function Setup({ profile, save }: { profile: Profile; save: (p: Partial<Profile>
   return (
     <div className="grid gap-5 lg:grid-cols-[1.3fr_1fr]">
       <div className="lg:col-span-2"><ConnectMeta onSynced={async () => setP(await social.profile())} /></div>
+      <div className="lg:col-span-2"><ConnectYouTube onSynced={async () => setP(await social.profile())} /></div>
       <Card title="Accounts and followers">
         <p className="mb-3 text-xs text-muted-foreground">Update follower counts once a week (your Today list reminds you). That's your growth line and your media kit numbers.</p>
         <div className="space-y-2">
@@ -405,6 +407,78 @@ function ConnectMeta({ onSynced }: { onSynced: () => void }) {
           {err && <div className="text-sm text-[var(--coral)]">{err}</div>}
         </div>
       </div>
+    </Card>
+  )
+}
+
+
+function SyncYouTube({ onDone }: { onDone: () => void }) {
+  const [st, setSt] = useState<YTStatus | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [msg, setMsg] = useState<string | null>(null)
+  useEffect(() => { social.yt().then(setSt).catch(() => {}) }, [])
+  if (!st?.connected) return null
+  return (
+    <div className="mt-2 rounded-xl border border-[#ff4d4d]/30 p-3 text-sm">
+      <div className="flex items-center gap-2">
+        <Link2 className="size-4 text-[#ff4d4d]" /> YouTube {st.channel_title ? `(${st.channel_title})` : ""} is connected.
+        <Button size="sm" variant="ghost" className="ml-auto" disabled={busy} onClick={async () => {
+          setBusy(true); setMsg(null)
+          try { const j = await social.ytSync(); const r = (await pollJob(j.id, () => {})).result as { videos: number; subscribers: number }
+            setMsg(`Synced ${r.videos} videos, ${k(r.subscribers)} subscribers.`); onDone() }
+          catch (e) { setMsg((e as Error).message) }
+          setBusy(false)
+        }}><RefreshCw className={cn(busy && "animate-spin")} /> {busy ? "Syncing…" : "Sync now"}</Button>
+      </div>
+      {msg && <div className="mt-1 text-xs">{msg}</div>}
+    </div>
+  )
+}
+
+function ConnectYouTube({ onSynced }: { onSynced: () => void }) {
+  const [st, setSt] = useState<YTStatus | null>(null)
+  const [err, setErr] = useState<string | null>(null)
+  const [waiting, setWaiting] = useState(false)
+  const refresh = () => social.yt().then(setSt).catch(() => {})
+  useEffect(() => { refresh() }, [])
+  useEffect(() => {
+    if (!waiting) return
+    const t = setInterval(async () => { const s = await social.yt(); if (s.connected) { setSt(s); setWaiting(false); setTimeout(onSynced, 4000) } }, 2000)
+    return () => clearInterval(t)
+  }, [waiting])
+  const loadJson = async () => {
+    const f = await pickFile(".json,application/json")
+    if (!f) return
+    setErr(null)
+    try { setSt(await social.ytClient(await f.text())) } catch (e) { setErr((e as Error).message) }
+  }
+  const start = async () => {
+    setErr(null)
+    try { const r = await social.ytStart(); setWaiting(true); if (!window.pywebview) window.open(r.url, "_blank") } catch (e) { setErr((e as Error).message) }
+  }
+  if (st?.connected) return (
+    <Card title="YouTube">
+      <div className="flex flex-wrap items-center gap-3 text-sm">
+        <span className="rounded-full bg-[var(--seafoam)]/15 px-3 py-1 text-[var(--seafoam)]">Connected</span>
+        <span>Channel: <b>{st.channel_title}</b></span>
+        <Button size="sm" variant="ghost" className="ml-auto text-muted-foreground" onClick={async () => setSt(await social.ytDisconnect())}>Disconnect</Button>
+      </div>
+      <p className="mt-2 text-xs text-muted-foreground">Your channel's numbers sync every 6 hours. YouTube Shorts now has a "Post now" button on the Post page. Until Google approves the YouTube API audit, videos uploaded from Studio stay private.</p>
+    </Card>
+  )
+  return (
+    <Card title="Connect YouTube">
+      <ol className="list-decimal space-y-2 pl-5 text-sm text-muted-foreground">
+        <li>Do the Google Cloud setup (YouTube section of your setup doc). It ends with a downloaded file named like <code className="text-foreground">client_secret_….json</code>.</li>
+        <li>
+          <Button size="sm" variant={st?.has_client ? "ghost" : "default"} onClick={loadJson}><Upload /> {st?.has_client ? "Client file loaded · replace" : "Load the client JSON file"}</Button>
+        </li>
+        <li>
+          <Button size="sm" disabled={!st?.has_client || waiting} onClick={start}><Link2 /> {waiting ? "Finish signing in in your browser…" : "Connect YouTube"}</Button>
+          <span className="ml-2 text-xs">Sign in with the Google account that owns your channel. If Google warns the app isn't verified, click Advanced → Go to Cole Curates Studio.</span>
+        </li>
+      </ol>
+      {err && <div className="mt-2 text-sm text-[var(--coral)]">{err}</div>}
     </Card>
   )
 }

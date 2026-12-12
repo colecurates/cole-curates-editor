@@ -5,7 +5,7 @@ import { Textarea } from "@/components/ui/textarea"
 import { Button } from "@/components/ui/button"
 import { api, pollJob, type Project } from "@/lib/api"
 import { social, DIRECT, PLATS, PLAT_LABEL, PLAT_COLOR, k, when, toLocalInput, fromLocalInput, copyText,
-  type Post, type Plat, type PlatPost, type PlatformInfo, type MetaStatus } from "@/lib/social"
+  type Post, type Plat, type PlatPost, type PlatformInfo, type MetaStatus, type YTStatus } from "@/lib/social"
 import { SiriOrb, SmoothButton, ORB_COLORS } from "@/components/studio/shims"
 import { StatsDialog } from "@/screens/Today"
 import { cn } from "@/lib/utils"
@@ -147,8 +147,10 @@ function PostView({ post, info, onChange, onDelete }: { post: Post; info: Record
   const [err, setErr] = useState<string | null>(null)
   const [statsFor, setStatsFor] = useState<Plat | null>(null)
   const [meta, setMeta] = useState<MetaStatus | null>(null)
-  useEffect(() => { social.meta().then(setMeta).catch(() => {}) }, [])
-  const canDirect = (pl: Plat) => !!meta?.connected && DIRECT.includes(pl) && (pl !== "instagram" || !!meta.ig_id)
+  const [yt, setYt] = useState<YTStatus | null>(null)
+  useEffect(() => { social.meta().then(setMeta).catch(() => {}); social.yt().then(setYt).catch(() => {}) }, [])
+  const canDirect = (pl: Plat) => pl === "youtube" ? !!yt?.connected
+    : !!meta?.connected && DIRECT.includes(pl) && (pl !== "instagram" || !!meta.ig_id)
   const publish = async (pl: Plat) => {
     setErr(null); setPlat(pl, { status: "publishing", error: "" })
     try { const job = await social.publish(p.id, pl); const n = (await pollJob(job.id, () => {})).result as unknown as Post; setP(n); onChange(n) }
@@ -236,6 +238,7 @@ function PlatformCard({ pl, v, upload, onEdit, onSave, onRemove, onHandoff, stat
       )}
       <Textarea rows={pl === "pinterest" ? 4 : 5} value={v.caption} onChange={(e) => onEdit({ caption: e.target.value })} onBlur={() => onSave({ caption: v.caption })} />
       <div className={cn("mt-1 text-right text-[10px]", over ? "text-[var(--coral)]" : "text-muted-foreground")}>{v.caption.length}/{LIMIT[pl]}</div>
+      {v.note && <div className="mt-2 rounded-lg bg-[var(--carib)]/10 px-3 py-2 text-xs text-[var(--carib)]">{v.note}</div>}
       {v.error && <div className="mt-2 rounded-lg bg-[var(--coral)]/10 px-3 py-2 text-xs text-[var(--coral)]">Last try failed: {v.error}</div>}
       {v.status === "publishing" && <div className="mt-2 text-xs text-[var(--seafoam)]">Posting from Studio… this can take a couple of minutes while {PLAT_LABEL[pl]} processes the video.</div>}
       {!posted && direct && v.status !== "publishing" && (

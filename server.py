@@ -761,8 +761,72 @@ def social_publish(pid: str, body: dict):
         raise HTTPException(400, "That platform can't post from Studio yet.")
     if plat not in post["platforms"]:
         raise HTTPException(400, "This post has no version for that platform.")
-    _meta(M._need, "ig" if plat == "instagram" else "fb")
+    if plat == "youtube":
+        _yt(YT._token)
+    else:
+        _meta(M._need, "ig" if plat == "instagram" else "fb")
     return P._job("publish", None, lambda prog: S.publish_direct(pid, plat, prog))
+
+
+# ---------------------------------------------------------------- YouTube
+from engine import youtube as YT
+from fastapi.responses import HTMLResponse as _HTML
+
+
+def _yt(fn, *a, **kw):
+    try:
+        return fn(*a, **kw)
+    except YT.YTError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.get("/api/connect/youtube")
+def yt_status():
+    return YT.status()
+
+
+@app.post("/api/connect/youtube/client")
+def yt_client(body: dict):
+    return _yt(YT.set_client, body.get("json"), body.get("client_id"), body.get("client_secret"))
+
+
+@app.post("/api/connect/youtube/start")
+def yt_start(request: Request):
+    port = request.url.port or 80
+    url = _yt(YT.auth_url, f"http://127.0.0.1:{port}/api/connect/youtube/callback")
+    if IS_MAC:
+        subprocess.run(["open", url])
+    return {"url": url}
+
+
+@app.get("/api/connect/youtube/callback", response_class=_HTML)
+def yt_callback(code: str = "", state: str = "", error: str = ""):
+    def page(title, msg):
+        return (f"<html><body style='font-family:-apple-system,sans-serif;background:#08131f;color:#e8f6f3;display:grid;"
+                f"place-items:center;height:100vh;margin:0'><div style='max-width:460px;text-align:center'><h2>{title}</h2>"
+                f"<p style='opacity:.8'>{msg}</p></div></body></html>")
+    if error:
+        return page("YouTube wasn't connected", f"Google said: {error}. Close this tab and try again in Studio.")
+    try:
+        st = YT.finish(code, state)
+    except YT.YTError as e:
+        return page("YouTube wasn't connected", str(e))
+    try:
+        P._job("sync", None, lambda prog: YT.sync(prog))
+    except Exception:
+        pass
+    return page("YouTube is connected", f"Channel: {st.get('channel_title')}. You can close this tab and go back to Studio.")
+
+
+@app.delete("/api/connect/youtube")
+def yt_disconnect():
+    return YT.disconnect()
+
+
+@app.post("/api/connect/youtube/sync")
+def yt_sync():
+    _yt(YT._token)
+    return P._job("sync", None, lambda prog: YT.sync(prog))
 
 
 if UI_DIST.exists():

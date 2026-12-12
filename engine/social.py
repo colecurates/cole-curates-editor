@@ -895,7 +895,7 @@ def merge_synced(platform, rows):
     return {"added": added, "updated": updated}
 
 
-DIRECT = ("instagram", "facebook")
+DIRECT = ("instagram", "facebook", "youtube")
 
 
 def publish_direct(pid, platform, prog=lambda *a: None):
@@ -913,12 +913,21 @@ def publish_direct(pid, platform, prog=lambda *a: None):
             r = meta.publish_instagram(post.get("video"), cap, prog)
         elif platform == "facebook":
             r = meta.publish_facebook(post.get("video"), cap, None, prog)
+        elif platform == "youtube":
+            from . import youtube
+            tags = re.findall(r"#(\w+)", cap)
+            r = youtube.upload(post.get("video"), ent.get("title") or post["title"], cap, tags, prog)
         else:
             raise ValueError(f"{PLATFORMS[platform]['label']} can't post from Studio yet.")
     except Exception as e:
         update_post(pid, {"platforms": {platform: {"status": "draft", "error": str(e)}}})
         raise
-    return update_post(pid, {"platforms": {platform: {"status": "posted", "url": r.get("url", ""), "media_id": r.get("media_id"), "error": ""}}})
+    note = ""
+    if r.get("privacy") and r["privacy"] != "public":
+        note = ("Uploaded, but YouTube locked it to private because the Google project hasn't passed the YouTube API audit yet. "
+                "Open it in YouTube Studio to check it; it can go public once the audit is approved.")
+    return update_post(pid, {"platforms": {platform: {"status": "posted", "url": r.get("url", ""), "media_id": r.get("media_id"),
+                                                      "error": "", "note": note}}})
 
 
 _SCHED = {"started": False}
@@ -945,12 +954,14 @@ def start_scheduler():
                                 publish_direct(p["id"], plat)
                             except Exception:
                                 pass   # the error is saved on the post and shown in Studio
-                st = meta.status()
-                if st["connected"] and now - (st.get("last_sync") or 0) > 6 * 3600:
-                    try:
-                        meta.sync()
-                    except Exception:
-                        pass
+                from . import youtube
+                for mod in (meta, youtube):
+                    st = mod.status()
+                    if st["connected"] and now - (st.get("last_sync") or 0) > 6 * 3600:
+                        try:
+                            mod.sync()
+                        except Exception:
+                            pass
             except Exception:
                 pass
             time.sleep(60)
