@@ -46,8 +46,9 @@ DEFAULT_PROFILE = {
     "goal_per_week": 5, "platforms_on": ["tiktok", "instagram", "youtube", "facebook", "pinterest"],
     "pillars": ["budget travel hacks", "dreamy places", "trip planning tips", "events and celebrations", "day in my life"],
     "website": "", "email": "", "location": "", "audience": "", "past_brands": "", "rates": "", "services": "",
-    "pitches": [],
+    "pitches": [], "tiktok_via": "metricool",
 }
+METRICOOL_PLANNER = "https://app.metricool.com/planner"
 
 
 # ---------------------------------------------------------------- storage
@@ -399,14 +400,14 @@ def log_stats(pid, platform, numbers):
 
 # ---------------------------------------------------------------- CSV import
 COLS = {
-    "views": ["video views", "views", "plays", "impressions", "reach", "video_views", "total play"],
+    "views": ["video views", "views", "plays", "impressions", "reach", "video_views", "total play", "view count", "viewcount"],
     "likes": ["likes", "reactions", "like"],
     "comments": ["comments", "comment"],
     "shares": ["shares", "share"],
     "saves": ["saves", "saved", "save", "favorites", "bookmarks"],
     "follows": ["follows", "new followers", "subscribers gained", "subscribers", "followers gained"],
     "watch_pct": ["average percentage viewed", "watched full video", "completion rate", "avg. percentage viewed"],
-    "title": ["video title", "title", "description", "caption", "post", "content", "pin title"],
+    "title": ["video title", "title", "description", "caption", "post", "content", "pin title", "text", "post text"],
     "date": ["post time", "publish time", "date", "published", "video publish time", "created", "time"],
     "url": ["permalink", "link", "url", "video link"],
 }

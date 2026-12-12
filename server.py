@@ -644,6 +644,8 @@ def social_post_handoff(pid: str, body: dict):
     if plat not in S.PLATFORMS:
         raise HTTPException(400, "unknown platform")
     url = S.PLATFORMS[plat]["upload"]
+    if plat == "tiktok" and S.profile().get("tiktok_via") == "metricool":
+        url = S.METRICOOL_PLANNER
     if IS_MAC:
         v = Path(post.get("video") or "")
         if v.exists():

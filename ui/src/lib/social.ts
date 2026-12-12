@@ -41,7 +41,7 @@ export interface Profile {
   name: string; tagline: string; handles: Record<Plat, string>; followers: Record<Plat, number>
   follower_log: { date: string; platform: Plat; n: number }[]; goal_per_week: number; platforms_on: Plat[]; pillars: string[]
   website: string; email: string; location: string; audience: string; past_brands: string; rates: string; services: string
-  pitches: Pitch[]; followers_updated?: number; last_coach?: Coach
+  pitches: Pitch[]; followers_updated?: number; last_coach?: Coach; tiktok_via?: "metricool" | "tiktok"
 }
 export interface Insights {
   rows: number; cards: Insight[]; totals: Totals | Record<string, never>

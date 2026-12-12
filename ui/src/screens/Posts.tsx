@@ -148,7 +148,11 @@ function PostView({ post, info, onChange, onDelete }: { post: Post; info: Record
   const [statsFor, setStatsFor] = useState<Plat | null>(null)
   const [meta, setMeta] = useState<MetaStatus | null>(null)
   const [yt, setYt] = useState<YTStatus | null>(null)
-  useEffect(() => { social.meta().then(setMeta).catch(() => {}); social.yt().then(setYt).catch(() => {}) }, [])
+  const [viaMetricool, setViaMetricool] = useState(false)
+  useEffect(() => {
+    social.meta().then(setMeta).catch(() => {}); social.yt().then(setYt).catch(() => {})
+    social.profile().then((pr) => setViaMetricool((pr.tiktok_via ?? "metricool") === "metricool")).catch(() => {})
+  }, [])
   const canDirect = (pl: Plat) => pl === "youtube" ? !!yt?.connected
     : !!meta?.connected && DIRECT.includes(pl) && (pl !== "instagram" || !!meta.ig_id)
   const publish = async (pl: Plat) => {
@@ -195,7 +199,8 @@ function PostView({ post, info, onChange, onDelete }: { post: Post; info: Record
             onRemove={() => save({ platforms: { [pl]: null } })}
             stats={p.stats[pl]} onStats={() => setStatsFor(pl)}
             onHandoff={() => social.handoff(p.id, pl)}
-            direct={canDirect(pl)} hasWhen={!!p.when} onPublish={() => publish(pl)} />
+            direct={canDirect(pl)} hasWhen={!!p.when} onPublish={() => publish(pl)}
+            via={pl === "tiktok" && viaMetricool ? "Metricool" : undefined} />
         ))}
         {off.length > 0 && (
           <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">Add:
@@ -209,10 +214,10 @@ function PostView({ post, info, onChange, onDelete }: { post: Post; info: Record
   )
 }
 
-function PlatformCard({ pl, v, upload, onEdit, onSave, onRemove, onHandoff, stats, onStats, direct, hasWhen, onPublish }: {
+function PlatformCard({ pl, v, upload, onEdit, onSave, onRemove, onHandoff, stats, onStats, direct, hasWhen, onPublish, via }: {
   pl: Plat; v: PlatPost; upload?: string; onEdit: (v: Partial<PlatPost>) => void; onSave: (v: Partial<PlatPost>) => void
   onRemove: () => void; onHandoff: () => Promise<unknown>; stats?: { views?: number; likes?: number; saves?: number }; onStats: () => void
-  direct: boolean; hasWhen: boolean; onPublish: () => void
+  direct: boolean; hasWhen: boolean; onPublish: () => void; via?: string
 }) {
   const [copied, setCopied] = useState<string | null>(null)
   const [opened, setOpened] = useState(false)
@@ -254,7 +259,7 @@ function PlatformCard({ pl, v, upload, onEdit, onSave, onRemove, onHandoff, stat
       {!posted && v.status !== "publishing" && (
         <div className="mt-2 flex flex-wrap items-center gap-2">
           <Button size="sm" variant={direct ? "ghost" : "default"} onClick={async () => { await copyText(v.caption); setCopied("cap"); await onHandoff(); setOpened(true) }}>
-            {copied === "cap" ? <Check /> : <ExternalLink />} Copy caption & open {PLAT_LABEL[pl]}
+            {copied === "cap" ? <Check /> : <ExternalLink />} Copy caption & open {via ?? PLAT_LABEL[pl]}
           </Button>
           {upload && <a href={upload} target="_blank" rel="noreferrer" className="text-[11px] text-muted-foreground underline-offset-2 hover:underline">upload page</a>}
         </div>
@@ -266,7 +271,9 @@ function PlatformCard({ pl, v, upload, onEdit, onSave, onRemove, onHandoff, stat
           {!posted && <Button size="sm" variant="ghost" className="shrink-0 text-[var(--seafoam)]" onClick={() => onSave({ status: "posted", url: v.url })}><Check /> Mark posted</Button>}
         </div>
       )}
-      {opened && !posted && <p className="mt-2 text-[11px] text-muted-foreground">The video is selected in Finder: drag it into the upload page, paste the caption (it's on your clipboard), then post or schedule it there.</p>}
+      {opened && !posted && <p className="mt-2 text-[11px] text-muted-foreground">{via
+        ? `The video is selected in Finder. In ${via}'s planner, pick the date, choose TikTok, drag the video in, paste the caption (it's on your clipboard) and schedule it. Paste the live TikTok link here once it's up.`
+        : "The video is selected in Finder: drag it into the upload page, paste the caption (it's on your clipboard), then post or schedule it there."}</p>}
       {posted && (
         <div className="mt-2 flex items-center gap-3 text-xs text-muted-foreground">
           {stats?.views ? <span>{k(stats.views)} views · {k(stats.likes)} likes · {k(stats.saves)} saves</span> : <span>No numbers yet.</span>}

@@ -60,7 +60,7 @@ function Spark({ pts, color }: { pts: { n: number }[]; color: string }) {
 }
 
 const HOWTO: Record<Plat, string> = {
-  tiktok: "TikTok Studio on a computer → Analytics → Content → Download data (CSV).",
+  tiktok: "TikTok Studio on a computer → Analytics → Content → Download data (CSV). Or in Metricool, open TikTok analytics and download the posts list as CSV.",
   instagram: "Meta Business Suite → Insights → Content → Export data (CSV).",
   facebook: "Meta Business Suite → Insights → Content → Export data, with Facebook selected.",
   youtube: "YouTube Studio → Analytics → Advanced mode → Content tab → Export current view → CSV.",
@@ -286,7 +286,7 @@ function Setup({ profile, save }: { profile: Profile; save: (p: Partial<Profile>
   const [saved, setSaved] = useState(false)
   const commit = async () => {
     await save({ handles: p.handles, followers: p.followers, goal_per_week: Number(p.goal_per_week) || 5, platforms_on: p.platforms_on,
-      pillars: pillars.split("\n").map((x) => x.trim()).filter(Boolean), location: p.location, name: p.name })
+      pillars: pillars.split("\n").map((x) => x.trim()).filter(Boolean), location: p.location, name: p.name, tiktok_via: p.tiktok_via ?? "metricool" })
     setSaved(true); setTimeout(() => setSaved(false), 1500)
   }
   return (
@@ -307,6 +307,14 @@ function Setup({ profile, save }: { profile: Profile; save: (p: Partial<Profile>
           ))}
         </div>
         <p className="mt-2 text-[11px] text-muted-foreground">Ticked platforms get a caption on every new post.</p>
+        <div className="mt-4 flex flex-wrap items-center gap-2 text-sm">
+          <span className="text-muted-foreground">Post TikTok through</span>
+          {([["metricool", "Metricool (schedule there)"], ["tiktok", "TikTok directly"]] as const).map(([v, l]) => (
+            <button key={v} onClick={() => setP({ ...p, tiktok_via: v })}
+              className={cn("rounded-full border px-3 py-1 text-xs", (p.tiktok_via ?? "metricool") === v ? "border-[var(--seafoam)] text-foreground" : "border-border text-muted-foreground")}>{l}</button>
+          ))}
+          <span className="text-[11px] text-muted-foreground">Save to apply.</span>
+        </div>
       </Card>
       <Card title="Your plan">
         <label className="block text-xs text-muted-foreground">Posts per week goal<Input className="mt-1 w-24" inputMode="numeric" value={p.goal_per_week} onChange={(e) => setP({ ...p, goal_per_week: Number(e.target.value.replace(/\D/g, "")) })} /></label>
